@@ -1,0 +1,2 @@
+# Copy to .dev.vars — used by `wrangler dev` only.
+JWT_SECRET=dev-only-change-me-0123456789abcdef

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { buildClientSummary } from './summary';
+import { summaryToCsv } from './csv';
+import type { ClientRow, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, ProjectRow } from '../types';
+
+function project(over: Partial<ProjectRow> = {}): ProjectRow {
+  return {
+    id: 'p1',
+    client_id: 'c1',
+    name: 'Tower A',
+    address: '1 Main St',
+    city: 'Athens',
+    country_code: 'GR',
+    billing_type: 'monthly',
+    currency: 'EUR',
+    rate_minor: 200_000,
+    archived: 0,
+    created_at: '',
+    ...over,
+  };
+}
+
+function entry(over: Partial<MonthlyEntryRow> = {}): MonthlyEntryRow {
+  return {
+    id: 'e1',
+    project_id: 'p1',
+    month: '2026-09',
+    work_days: 20,
+    public_holidays: 1,
+    missed_coverage: 0,
+    ft_days_worked: 19,
+    ft_leave: 0,
+    ft_name: 'Ana',
+    ft_half_day_rate_minor: 0,
+    show_missed_coverage: 0,
+    billing_type: 'monthly',
+    rate_minor: 200_000,
+    extra_costs_minor: 0,
+    notes: '',
+    current_version: 3,
+    created_at: '',
+    updated_at: '',
+    ...over,
+  };
+}
+
+function client(): ClientRow {
+  return { id: 'c1', name: 'Acme Facilities', created_at: '' };
+}
+
+describe('buildClientSummary', () => {
+  it('computes FT + BF billable rows reconciled to the billed pool, and the site total', () => {
+    const bfs: EntryBfRow[] = [{ id: 'b1', entry_id: 'e1', name: 'Rado', days_worked: 4, half_day_rate_minor: 0, position: 0 }];
+    const support: ExtraSupportRow[] = [{ id: 's1', entry_id: 'e1', worker_name: 'Ana', days: 2, rate_minor: 10_000, half_day_rate_minor: 0, position: 0 }];
+    const ot: OtLineRow[] = [
+      { id: 'o1', entry_id: 'e1', worker_name: 'Rado', ot_type: 'daily', quantity: 1, multiplier: 1.5, rate_minor: 10_000, amount_minor: 15_000, position: 0 },
+    ];
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry({ extra_costs_minor: 5_000 }), bfs, extraSupport: support, otLines: ot }]);
+    const site = s.sites[0];
+    // FT + BF raw demands (200k + 40k) exceed the billed pool (200k) because
+    // the BF covered leave days — shares scale proportionally to what the
+    // client actually pays, summing EXACTLY to the pool (§5.4).
+    expect(site.workers).toEqual([
+      { name: 'Ana', role: 'FT', daysWorked: 19, leave: 0, ph: 1, billable: 166_667 },
+      { name: 'Rado', role: 'BF', daysWorked: 4, leave: null, ph: null, billable: 33_333 },
+    ]);
+    expect(site.workers.reduce((sum, w) => sum + w.billable, 0)).toBe(200_000);
+    expect(site.siteTotal).toBe((20 - 0) * 10_000 + 20_000 + 5_000 + 15_000);
+    expect(s.grandTotal).toBe(site.siteTotal);
+  });
+
+  it('shows Missed Coverage only when > 0 and hides empty extras', () => {
+    const s = buildClientSummary(client(), '2026-09', [
+      { project: project(), entry: entry({ missed_coverage: 2, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [] },
+    ]);
+    const site = s.sites[0];
+    expect(site.missedCoverage).toBe(2);
+    expect(site.extraSupport).toHaveLength(0);
+    expect(site.otLines).toHaveLength(0);
+    expect(site.extraCosts).toBeNull();
+    expect(site.notes).toBeNull();
+  });
+
+  it('hides Missed Coverage from the export unless the month opted in (default off)', () => {
+    const s = buildClientSummary(client(), '2026-09', [
+      // MC > 0 but the toggle is at its default (0) → hidden from the export.
+      { project: project(), entry: entry({ missed_coverage: 3 }), bfs: [], extraSupport: [], otLines: [] },
+    ]);
+    expect(s.sites[0].missedCoverage).toBeNull();
+    // Ticking "show on export" reveals it — billing math is untouched either way.
+    const shown = buildClientSummary(client(), '2026-09', [
+      { project: project(), entry: entry({ missed_coverage: 3, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [] },
+    ]);
+    expect(shown.sites[0].missedCoverage).toBe(3);
+  });
+
+  it('never surfaces unnamed BF rows and never exposes a daily equivalent', () => {
+    const bfs: EntryBfRow[] = [
+      { id: 'b1', entry_id: 'e1', name: '', days_worked: 3, half_day_rate_minor: 0, position: 0 },
+      { id: 'b2', entry_id: 'e1', name: 'Zaka', days_worked: 2, half_day_rate_minor: 0, position: 1 },
+    ];
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [] }]);
+    expect(s.sites[0].workers.map((w) => w.name)).toEqual(['Ana', 'Zaka']);
+    expect(JSON.stringify(s)).not.toContain('dailyEquivalent');
+    expect(JSON.stringify(s)).not.toContain('daily_equivalent');
+  });
+
+  it("keeps the entry's own rate snapshot, not the project's current one", () => {
+    const p = project({ rate_minor: 999_000 }); // project was re-rated after the month was saved
+    const s = buildClientSummary(client(), '2026-09', [{ project: p, entry: entry(), bfs: [], extraSupport: [], otLines: [] }]);
+    expect(s.sites[0].rateMinor).toBe(200_000);
+  });
+
+  it('uses the entry half-day rate override in Extra Support amounts', () => {
+    const support: ExtraSupportRow[] = [
+      { id: 's1', entry_id: 'e1', worker_name: 'Zaka', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 0, position: 0 },
+      { id: 's2', entry_id: 'e1', worker_name: 'Rado', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 7_000, position: 1 },
+    ];
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs: [], extraSupport: support, otLines: [] }]);
+    expect(s.sites[0].extraSupport[0].amount).toBe(15_000); // default: half of 10_000
+    expect(s.sites[0].extraSupport[1].amount).toBe(17_000); // override
+  });
+});
+
+describe('summaryToCsv', () => {
+  it('flattens workers, extras and OT, ends with one Grand Total row', () => {
+    const bfs: EntryBfRow[] = [{ id: 'b1', entry_id: 'e1', name: 'Rado', days_worked: 4, half_day_rate_minor: 0, position: 0 }];
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [] }]);
+    const csv = summaryToCsv(s);
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toContain('Client,Month,Site');
+    expect(csv).toContain('Worker,Ana,FT');
+    expect(csv).toContain('Worker,Rado,BF');
+    expect(csv).toContain('GRAND TOTAL');
+    expect(lines[lines.length - 1]).toContain('GRAND TOTAL');
+    expect(csv.match(/GRAND TOTAL/g)).toHaveLength(1);
+  });
+});

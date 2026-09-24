@@ -1,0 +1,239 @@
+/**
+ * The calculation engine (spec §5). These formulas are INTERNAL: they power
+ * the dashboard and the server-side summary, but must never appear — value or
+ * label — on any client-facing export.
+ *
+ * Money crosses this module as integer minor units (cents). §5.4: the FT + BF
+ * day-based amounts drawn from a site's Work Days pool are reconciled with
+ * largest-remainder rounding so their shares sum EXACTLY to the billed day
+ * total — no phantom cents. Overtime and Extra Support lines round
+ * independently and are added on top, never part of the reconciliation.
+ */
+import type { BillingType, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, OtType } from '../types';
+
+export function round(n: number): number {
+  return Math.round(n);
+}
+
+/** §5.1 Daily Equivalent (internal only). */
+export function dailyEquivalent(
+  billingType: BillingType,
+  rateMinor: number,
+  workDays: number,
+): number {
+  if (billingType === 'daily') return rateMinor;
+  if (workDays <= 0) return 0;
+  return round(rateMinor / workDays);
+}
+
+/**
+ * Missed Coverage = days nobody was on site: Work Days − PH − FT Days Worked
+ * − Σ(BF Days Worked), clamped at 0 (§3). FT leave is NOT subtracted — a
+ * covered leave day is a BF day; an uncovered one is Missed Coverage.
+ */
+export function missedCoverageDefault(
+  workDays: number,
+  publicHolidays: number,
+  ftDaysWorked: number,
+  bfDaysTotal: number,
+): number {
+  return Math.max(0, workDays - publicHolidays - ftDaysWorked - bfDaysTotal);
+}
+
+/**
+ * Largest-remainder reconciliation (§5.4): integer money shares whose sum is
+ * EXACTLY `total`. Handles over-coverage too (deficit < 0) by subtracting
+ * from the largest remainders. Index-stable tie-break keeps output
+ * deterministic.
+ */
+export function reconcileShares(total: number, raw: number[]): number[] {
+  const n = raw.length;
+  if (n === 0) return [];
+  const out = raw.map(() => 0);
+  if (total === 0) return out;
+  const sumRaw = raw.reduce((s, v) => s + v, 0);
+  if (sumRaw <= 0) return out;
+  const exact = raw.map((v) => (v / sumRaw) * total);
+  const floors = exact.map((v) => Math.floor(v));
+  let deficit = total - floors.reduce((s, v) => s + v, 0);
+  const order = exact
+    .map((v, i) => ({ i, rem: v - Math.floor(v) }))
+    .sort((a, b) => b.rem - a.rem || a.i - b.i);
+  const step = deficit > 0 ? 1 : -1;
+  for (const { i } of order) {
+    if (deficit === 0) break;
+    out[i] = floors[i] + step;
+    deficit -= step;
+  }
+  for (let i = 0; i < n; i++) if (out[i] === 0 && floors[i] !== 0) out[i] = floors[i];
+  return out;
+}
+
+/**
+ * §5.2 Client billing. Daily projects bill exactly the days actually worked —
+ * FT days + BF days + Extra Support days (a day where FT and a BF both worked
+ * is recorded as Extra Support and counted once here); Work Days / Missed
+ * Coverage play no part. Monthly projects bill
+ * `(Work Days − Missed Coverage) × Daily Equivalent`. No penalty for high
+ * Missed Coverage — the client pays for service completed.
+ */
+export function clientBillingTotal(
+  entry: Pick<MonthlyEntryRow, 'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'missed_coverage' | 'extra_costs_minor'>,
+  extraSupport: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[],
+  otLines: Pick<OtLineRow, 'amount_minor'>[],
+  bfs: Pick<EntryBfRow, 'days_worked'>[] = [],
+): number {
+  const support = extraSupport.reduce((s, l) => s + l.days * l.rate_minor, 0);
+  const ot = otLines.reduce((s, l) => s + l.amount_minor, 0);
+  if (entry.billing_type === 'daily') {
+    const bfDays = bfs.reduce((s, b) => s + b.days_worked, 0);
+    const worked = entry.ft_days_worked + bfDays + extraSupport.reduce((s, l) => s + l.days, 0);
+    return worked * entry.rate_minor + entry.extra_costs_minor + ot;
+  }
+  const billedDays = Math.max(0, entry.work_days - Math.max(0, entry.missed_coverage));
+  const base = entry.work_days <= 0 ? 0 : Math.round((billedDays * entry.rate_minor) / entry.work_days);
+  return base + support + entry.extra_costs_minor + ot;
+}
+
+/** Whole-day and half-day split of a Days value. */
+function splitHalf(days: number): { whole: number; half: number } {
+  const whole = Math.floor(days);
+  return { whole, half: days - whole };
+}
+
+/** 0 when there is no half-day portion, 1 when there is (days end in .5). */
+function halfUnit(half: number): number {
+  return Math.round(half * 2);
+}
+
+/** Default Half Day Rate for a line: half of its applicable full rate. */
+export function defaultHalfDayRate(fullRatePerDay: number): number {
+  return Math.round(fullRatePerDay / 2);
+}
+
+/**
+ * §2.4 OT: the rate the dashboard suggests for a line when the user leaves the
+ * OT rate box empty — the site's daily equivalent for a Daily line, an eighth
+ * of it (one hour) for an Hourly line. Display/placeholder only: the default
+ * amount itself is computed from the unrounded equivalent (
+ * `otAmount(..., rateMinor = 0)`), so no cent is lost to intermediate rounding.
+ */
+export function otDefaultRateMinor(otType: OtType, dailyEquivalentMinor: number): number {
+  return otType === 'hourly' ? Math.round(dailyEquivalentMinor / 8) : dailyEquivalentMinor;
+}
+
+/**
+ * §2.4 OT amount = rate × quantity × multiplier, with one exception: an Hourly
+ * line of more than 4 h bills **one full day** regardless of the exact hours
+ * (8 hourly rates).
+ *
+ * `rateMinor = 0` means "no override" — the site default is then applied
+ * exactly (dailyEq, or dailyEq ÷ 8 per hour) rather than via the rounded
+ * placeholder rate, so the auto-amount matches the spec to the cent.
+ */
+export function otAmount(
+  otType: OtType,
+  quantity: number,
+  multiplier: number,
+  rateMinor: number,
+  dailyEquivalentMinor: number,
+): number {
+  const mult = multiplier > 0 ? multiplier : 1;
+  if (rateMinor <= 0) {
+    if (otType === 'daily') return Math.round(quantity * dailyEquivalentMinor * mult);
+    if (quantity > 4) return Math.round(dailyEquivalentMinor * mult);
+    return Math.round((quantity * dailyEquivalentMinor * mult) / 8);
+  }
+  if (otType === 'hourly' && quantity > 4) return Math.round(rateMinor * 8 * mult);
+  return Math.round(quantity * rateMinor * mult);
+}
+
+export interface WorkerShares {
+  ft: number;
+  bfs: number[];
+  /** The reconciled day-pool total the shares sum to (internal). */
+  poolTotal: number;
+}
+
+/**
+ * §5.3 + §5.4 Worker billables for one site/month, computed together so the
+ * shares reconcile exactly. FT: whole days at the Daily Equivalent + half-day
+ * portion at its Half Day Rate + PH (always paid to FT). BFs: same without
+ * PH. On daily sites the full day price is the explicit Daily Rate. OT and
+ * Extra Support are NOT included — callers add them independently (§5.4).
+ */
+export function computeWorkerShares(
+  entry: Pick<
+    MonthlyEntryRow,
+    'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'public_holidays' | 'missed_coverage' | 'ft_half_day_rate_minor'
+  >,
+  bfs: (Pick<EntryBfRow, 'days_worked' | 'half_day_rate_minor'>)[],
+): WorkerShares {
+  const rate = entry.rate_minor;
+  const ft = splitHalf(entry.ft_days_worked);
+
+  const ftHalfRate =
+    entry.ft_half_day_rate_minor > 0 ? entry.ft_half_day_rate_minor : defaultHalfDayRate(entry.billing_type === 'daily' ? rate : rate / Math.max(1, entry.work_days));
+
+  let ftRaw: number;
+  const bfRaws: number[] = [];
+  if (entry.billing_type === 'daily') {
+    // Full day price = the explicit Daily Rate; the trailing .5 costs the
+    // Half Day Rate (default: half the daily rate).
+    ftRaw = ft.whole * rate + halfUnit(ft.half) * ftHalfRate;
+    for (const bf of bfs) {
+      const { whole, half } = splitHalf(bf.days_worked);
+      const hr = bf.half_day_rate_minor > 0 ? bf.half_day_rate_minor : defaultHalfDayRate(rate);
+      bfRaws.push(whole * rate + halfUnit(half) * hr);
+    }
+    // Daily sites bill per worked day; shares are already exact multiples.
+    return { ft: ftRaw, bfs: bfRaws, poolTotal: ftRaw + bfRaws.reduce((s, v) => s + v, 0) };
+  }
+
+  const wd = entry.work_days;
+  if (wd <= 0) return { ft: 0, bfs: bfs.map(() => 0), poolTotal: 0 };
+  const dayPrice = rate / wd;
+  ftRaw =
+    ft.whole * dayPrice +
+    halfUnit(ft.half) * ftHalfRate +
+    entry.public_holidays * dayPrice;
+  for (const bf of bfs) {
+    const { whole, half } = splitHalf(bf.days_worked);
+    const hr = bf.half_day_rate_minor > 0 ? bf.half_day_rate_minor : defaultHalfDayRate(rate);
+    bfRaws.push(whole * dayPrice + halfUnit(half) * hr);
+  }
+  // The day-pool total the client is billed for this site's day work:
+  // (WD − MC) × DE — FT + BFs reconcile against exactly this (§5.4).
+  const billedDays = Math.max(0, wd - Math.max(0, entry.missed_coverage));
+  const poolTotal = Math.round((billedDays * rate) / wd);
+  const shares = reconcileShares(poolTotal, [ftRaw, ...bfRaws]);
+  return { ft: shares[0], bfs: shares.slice(1), poolTotal };
+}
+
+/** FT billable only (no reconciliation context) — dashboards and tests. */
+export function ftBillable(
+  entry: Pick<
+    MonthlyEntryRow,
+    'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'public_holidays' | 'missed_coverage' | 'ft_half_day_rate_minor'
+  >,
+  bfs: (Pick<EntryBfRow, 'days_worked' | 'half_day_rate_minor'>)[] = [],
+): number {
+  return computeWorkerShares(entry, bfs).ft;
+}
+
+/** BF billable only (no reconciliation context) — dashboards and tests. */
+export function bfBillable(
+  entry: Pick<MonthlyEntryRow, 'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'public_holidays' | 'missed_coverage' | 'ft_half_day_rate_minor'>,
+  bf: Pick<EntryBfRow, 'days_worked' | 'half_day_rate_minor'>,
+): number {
+  return computeWorkerShares(entry, [bf]).bfs[0];
+}
+
+/** Days Worked − PH − Leave, clamped ≥ 0 — sanity default for FT Days Worked. */
+export function ftDaysDefault(
+  workDays: number,
+  publicHolidays: number,
+  ftLeave: number,
+): number {
+  return Math.max(0, workDays - publicHolidays - ftLeave);
+}

@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { ValidationError, normalizeEntryPayload, toHalf, toInt, toNum } from './validate';
+
+describe('numeric coercion', () => {
+  it('toInt keeps non-negative integers and clamps the rest to 0', () => {
+    expect(toInt(5)).toBe(5);
+    expect(toInt('12')).toBe(12);
+    expect(toInt(-3)).toBe(0);
+    expect(toInt('abc')).toBe(0);
+    expect(toInt(2.6)).toBe(3);
+  });
+
+  it('toNum keeps two decimals, clamps negatives', () => {
+    expect(toNum(1.5)).toBe(1.5);
+    expect(toNum('2.25')).toBe(2.25);
+    expect(toNum(-1)).toBe(0);
+  });
+
+  it('toHalf accepts 0.5 steps and clamps to the nearest half', () => {
+    expect(toHalf('6.5')).toBe(6.5);
+    expect(toHalf(13)).toBe(13);
+    expect(toHalf(2.3)).toBe(2.5); // snapped to the nearest 0.5 step
+    expect(toHalf(-1)).toBe(0);
+  });
+});
+
+describe('normalizeEntryPayload — the empty-BF-name blocking rule', () => {
+  it('accepts a fully named payload', () => {
+    const p = normalizeEntryPayload({
+      work_days: 20,
+      bfs: [{ name: ' Rado ', days_worked: 4 }],
+      extra_support: [{ worker_name: 'Ana', days: 2, rate_minor: 9000 }],
+      ot_lines: [{ worker_name: 'Ana', ot_type: 'hourly', quantity: 5, multiplier: 1.5, amount_minor: 7000 }],
+    });
+    expect(p.bfs[0]).toEqual({ name: 'Rado', days_worked: 4, half_day_rate_minor: 0 });
+    expect(p.ot_lines[0].ot_type).toBe('hourly');
+  });
+
+  it('throws when any BF line has an empty name', () => {
+    expect(() =>
+      normalizeEntryPayload({ bfs: [{ name: 'Rado', days_worked: 4 }, { name: '  ', days_worked: 2 }] }),
+    ).toThrow(ValidationError);
+  });
+
+  it('clamps Missed Coverage at 0 (decision 6)', () => {
+    expect(normalizeEntryPayload({ missed_coverage: -4 }).missed_coverage).toBe(0);
+  });
+
+  it('normalises unknown ot_type to daily', () => {
+    expect(normalizeEntryPayload({ ot_lines: [{ ot_type: 'weekly', quantity: 1 }] }).ot_lines[0].ot_type).toBe('daily');
+  });
+});

@@ -1,0 +1,117 @@
+/**
+ * Save-time validation (spec §2.5, §7): every BF line must carry a non-empty
+ * name before a monthly entry can be saved or exported. Also normalises the
+ * numeric payload so the API always stores clean integers (money stays in
+ * minor units; day counts are non-negative integers).
+ */
+import type { EntryBfRow, ExtraSupportRow, OtLineRow, OtType } from '../types';
+
+export interface EntryPayload {
+  work_days: number;
+  public_holidays: number;
+  missed_coverage: number;
+  ft_days_worked: number;
+  ft_leave: number;
+  ft_name: string;
+  /** §3 half-day support: 0 = half of the daily equivalent; > 0 overrides. */
+  ft_half_day_rate_minor: number;
+  /** §3 export toggle: show the Missed Coverage line on exports when > 0 (default off). */
+  show_missed_coverage: boolean;
+  extra_costs_minor: number;
+  notes: string;
+  bfs: { name: string; days_worked: number; half_day_rate_minor: number }[];
+  extra_support: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
+  ot_lines: {
+    worker_name: string;
+    ot_type: OtType;
+    quantity: number;
+    multiplier: number;
+    /** §2.4 per-unit OT rate; 0 = the site default (daily equivalent, or its 1/8 share per hour). */
+    rate_minor: number;
+    amount_minor: number;
+  }[];
+}
+
+/** Non-negative int; anything malformed becomes 0. */
+export function toInt(v: unknown): number {
+  const n = typeof v === 'number' ? Math.round(v) : parseInt(String(v ?? ''), 10);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return n;
+}
+
+/** §3 half-day support: non-negative value clamped to the nearest 0.5 step. */
+export function toHalf(v: unknown): number {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 2) / 2;
+}
+
+/** Non-negative number with up to 2 decimals (quantities/multipliers). */
+export function toNum(v: unknown): number {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+export function cleanName(s: unknown): string {
+  return typeof s === 'string' ? s.trim() : '';
+}
+
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
+/**
+ * Normalise + validate a payload. Throws ValidationError on:
+ *  - any BF line with an empty name (the blocking rule)
+ *  - FT Leave/PH/Days exceeding Work Days is tolerated (user's call), but
+ *    negative values are clamped to 0.
+ * Missed Coverage is clamped ≥ 0 here too (decision 6).
+ */
+export function normalizeEntryPayload(raw: unknown): EntryPayload {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const bfs = Array.isArray(r.bfs) ? (r.bfs as Record<string, unknown>[]) : [];
+  const support = Array.isArray(r.extra_support) ? (r.extra_support as Record<string, unknown>[]) : [];
+  const ot = Array.isArray(r.ot_lines) ? (r.ot_lines as Record<string, unknown>[]) : [];
+
+  const payload: EntryPayload = {
+    work_days: toInt(r.work_days),
+    public_holidays: toInt(r.public_holidays),
+    missed_coverage: toInt(r.missed_coverage),
+    ft_days_worked: toHalf(r.ft_days_worked),
+    ft_leave: toInt(r.ft_leave),
+    ft_name: cleanName(r.ft_name),
+    ft_half_day_rate_minor: toInt(r.ft_half_day_rate_minor),
+    show_missed_coverage: r.show_missed_coverage === true,
+    extra_costs_minor: toInt(r.extra_costs_minor),
+    notes: typeof r.notes === 'string' ? r.notes : '',
+    bfs: bfs.map((b) => ({
+      name: cleanName(b.name),
+      days_worked: toHalf(b.days_worked),
+      half_day_rate_minor: toInt(b.half_day_rate_minor),
+    })),
+    extra_support: support.map((l) => ({
+      worker_name: cleanName(l.worker_name),
+      days: toHalf(l.days),
+      rate_minor: toInt(l.rate_minor),
+      half_day_rate_minor: toInt(l.half_day_rate_minor),
+    })),
+    ot_lines: ot.map((l) => ({
+      worker_name: cleanName(l.worker_name),
+      ot_type: l.ot_type === 'hourly' ? 'hourly' : 'daily',
+      quantity: toNum(l.quantity),
+      multiplier: toNum(l.multiplier),
+      rate_minor: toInt(l.rate_minor),
+      amount_minor: toInt(l.amount_minor),
+    })),
+  };
+
+  const empty = payload.bfs.some((b) => b.name === '');
+  if (empty) {
+    throw new ValidationError('Every Backfill line needs a name before saving. Complete or remove the highlighted lines.');
+  }
+  return payload;
+}

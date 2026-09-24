@@ -1,0 +1,42 @@
+name = "billing"
+main = "src/index.ts"
+compatibility_date = "2026-08-28"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# ──────────────────────────────────────────────
+# Cloudflare D1 SQLite database
+# Create with:  npx wrangler d1 create billing-db
+# then paste the id below (works local + remote).
+# ──────────────────────────────────────────────
+[[d1_databases]]
+binding = "DB"
+database_name = "billing-db"
+database_id = "b01c3e0b-3974-4711-8d00-1c341ac8e71c"
+
+# ──────────────────────────────────────────────
+# Static Svelte frontend (built to ./web/build), SPA fallback.
+# Static file match first; /api/* and /ws fall through to the Worker.
+# ──────────────────────────────────────────────
+[assets]
+directory = "./web/build"
+not_found_handling = "single-page-application"
+binding = "ASSETS"
+
+# ──────────────────────────────────────────────
+# Durable Object — live editing presence.
+# SQLite storage class is required on the Workers Free plan.
+# ──────────────────────────────────────────────
+[durable_objects]
+bindings = [{ name = "PRESENCE_DO", class_name = "PresenceDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PresenceDO"]
+
+# ──────────────────────────────────────────────
+# JWT_SECRET: .dev.vars locally (gitignored),
+# `wrangler secret put JWT_SECRET` in production.
+# ──────────────────────────────────────────────
+[vars]
+APP_NAME = "Billing"

@@ -1,0 +1,24 @@
+{
+  "name": "billing-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "pdfmake": "^0.3.11",
+    "svelte": "^5.36.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.0",
+    "@tsconfig/svelte": "^5.0.4",
+    "@types/pdfmake": "^0.3.3",
+    "svelte-check": "^4.2.0",
+    "typescript": "^5.9.2",
+    "vite": "^6.3.5"
+  }
+}

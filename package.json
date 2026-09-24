@@ -1,0 +1,32 @@
+{
+  "name": "billing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "serve": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev.ps1",
+    "deploy": "wrangler deploy",
+    "deploy:remote": "npm run build:all && wrangler d1 migrations apply billing-db --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test && npm run web:check",
+    "web:check": "npm run check --prefix web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "web:dev": "npm run dev --prefix web",
+    "web:build": "npm run build --prefix web",
+    "build:all": "npm install --prefix web --no-audit --no-fund && npm run build --prefix web",
+    "db:migrate:local": "wrangler d1 migrations apply billing-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply billing-db --remote",
+    "verify": "npm run check"
+  },
+  "dependencies": {
+    "hono": "^4.9.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250910.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.42.0"
+  }
+}

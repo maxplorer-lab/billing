@@ -1,0 +1,104 @@
+/*
+ * Print layout for the Client Summary → Save as PDF (spec §6.3):
+ *  - Landscape A4, compact tables, target 4–6 sites per page (min 3);
+ *  - a site block never splits across a page;
+ *  - the Grand Total row sits after the last site block — it flows
+ *    naturally to the final page, and no per-page totals exist anywhere;
+ *  - no Daily Equivalent, formulas or running totals are printed because
+ *    the summary markup never renders them.
+ */
+@page {
+  size: A4 landscape;
+  margin: 10mm 9mm;
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  /* True export isolation: whenever a summary document is on the page —
+     via the Print button OR plain Ctrl+P — hide the whole app (topbar,
+     nav, buttons, toasts) and print only the document itself. */
+  body:has(#summary-doc) > header,
+  body:has(#summary-doc) main > *:not(#summary-doc),
+  body:has(#summary-doc) .no-print,
+  body:has(#summary-doc) .toast-wrap,
+  body.printing-summary > header,
+  body.printing-summary main > *:not(#summary-doc),
+  body.printing-summary .no-print,
+  body.printing-summary .toast-wrap {
+    display: none !important;
+  }
+  body:has(#summary-doc) main,
+  body.printing-summary main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+  body:has(#summary-doc) #summary-doc,
+  body.printing-summary #summary-doc {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .summary-doc {
+    color: #000;
+    font-size: 9.2pt;
+    line-height: 1.25;
+  }
+
+  /* §8.3: two-column grid — the site grid becomes a multicolumn flow so it
+     fragments cleanly across pages (≈4 compact site blocks per landscape A4
+     page); header band and Grand Total stay full-width blocks. */
+  .summary-doc .sites-grid {
+    display: block;
+    columns: 2;
+    column-gap: 9mm;
+  }
+
+  .summary-doc .doc-head {
+    border: 0.5pt solid #346739;
+    background: #f2edc2;
+  }
+
+  .summary-doc h1 {
+    font-size: 13pt;
+    margin: 0 0 2mm;
+    color: #000;
+  }
+
+  .site-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 4mm;
+  }
+
+  .summary-doc table {
+    font-size: 8.6pt;
+  }
+
+  .summary-doc th,
+  .summary-doc td {
+    padding: 1pt 4pt;
+  }
+
+  .summary-doc th {
+    background: #f2edc2;
+    color: #346739;
+  }
+
+  .grand-total {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4mm;
+    background: #9fcb98;
+    color: #346739;
+    border-radius: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-top: 5mm;
+  }
+}
