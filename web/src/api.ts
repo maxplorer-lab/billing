@@ -16,6 +16,7 @@ import type {
   VersionMeta,
 } from '../../src/lib/api';
 import type { EntryPayload } from '../../src/lib/validate';
+import type { RenameCounts } from '../../src/lib/rename';
 import type { ClientSummary } from '../../src/lib/summary';
 
 export class ApiError extends Error {
@@ -77,7 +78,7 @@ export const api = {
   updateWorker: (
     id: string,
     patch: { name?: string; city?: string; country_code?: string; source?: 'direct' | 'recruiter'; source_note?: string; active?: number },
-  ) => call<{ worker: WorkerRow }>('PUT', `/api/workers/${id}`, patch),
+  ) => call<{ worker: WorkerRow; renamed: RenameCounts | null }>('PUT', `/api/workers/${id}`, patch),
 
   // ── Projects ──
   projects: (clientId: string) => call<{ projects: ProjectListItem[] }>('GET', `/api/projects?client_id=${encodeURIComponent(clientId)}`),

@@ -15,7 +15,7 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import vfsFonts from 'pdfmake/build/vfs_fonts';
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
 import type { ClientSummary, SummarySite } from '../../../src/lib/summary';
-import { monthShort } from '../format';
+import { monthLabel, monthShort } from '../format';
 
 pdfMake.addVirtualFileSystem(vfsFonts as never);
 
@@ -244,28 +244,24 @@ export function buildClientPdfDoc(summary: ClientSummary, companyName: string): 
   const cur = summary.sites[0]?.project.currency ?? 'EUR';
 
   const content: any[] = [
-    // §8.1 header, once at the top — brand-styled and CENTRED, one single line:
-    // `C for Clean 365 · ISG SEP · 22 Work Days`. Client+month is bold grey (the
-    // title), Work Days stays regular grey; the year lives in the footer line.
+    // §8.1 header, once at the top — brand-styled, one line in three positions:
+    // company LEFT, `ISG September 2026` CENTRED (bold grey, the title), and the
+    // Work Days count RIGHT. Equal `*` side columns are what hold the middle
+    // cell on the true centre line of the page.
     {
       table: {
-        widths: ['*'],
+        widths: ['*', 'auto', '*'],
         body: [
           [
+            { text: companyName, bold: true, fontSize: 13, color: GREEN_DARK, alignment: 'left' },
             {
-              text: [
-                { text: companyName, bold: true, fontSize: 13, color: GREEN_DARK },
-                { text: '  ·  ', fontSize: 11, color: GREY },
-                { text: `${summary.client.name} ${monthShort(summary.month)}`, bold: true, fontSize: 11.5, color: GREY },
-                ...(workDaysLabel
-                  ? [
-                      { text: '  ·  ', fontSize: 11, color: GREY },
-                      { text: workDaysLabel, fontSize: 10, color: GREY },
-                    ]
-                  : []),
-              ],
+              text: `${summary.client.name} ${monthLabel(summary.month)}`,
+              bold: true,
+              fontSize: 11.5,
+              color: GREY,
               alignment: 'center',
             },
+            { text: workDaysLabel ?? '', fontSize: 10, color: GREY, alignment: 'right' },
           ],
         ],
       },
@@ -302,10 +298,14 @@ export function buildClientPdfDoc(summary: ClientSummary, companyName: string): 
       if (currentPage !== pageCount) return null;
       return {
         table: {
-          widths: ['*', 'auto'],
+          // Same three positions as the on-screen bar (§8.3): CLIENT NAME on the
+          // left, then the label and its figure paired hard right. '*' on the
+          // first cell is what pushes the name to the left edge.
+          widths: ['*', 'auto', 'auto'],
           body: [
             [
-              { text: `Grand Total — ${label}:`, bold: true, fontSize: 10.5, color: GREEN_DARK },
+              { text: summary.client.name, bold: true, fontSize: 10.5, color: GREEN_DARK },
+              { text: `Grand Total — ${monthLabel(summary.month)}`, fontSize: 10.5, alignment: 'right', color: GREEN_DARK },
               { text: money(summary.grandTotal, cur), bold: true, fontSize: 10.5, alignment: 'right', color: GREEN_DARK },
             ],
           ],

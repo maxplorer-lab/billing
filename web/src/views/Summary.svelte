@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, ApiError } from '../api';
   import { companyName, notify, view } from '../stores';
-  import { monthLabel, monthShort } from '../format';
+  import { monthLabel } from '../format';
   import '../print.css';
   import type { ClientSummary } from '../../../src/lib/summary';
   import { downloadClientPdf } from '../pdf/buildClientPdf';
@@ -148,20 +148,20 @@
       </div>
     {/if}
     <div class="card summary-doc" id="summary-doc">
-      <!-- §8.1 header: one CENTERED line — company · client+month · work days. -->
+      <!-- §8.1 header: company LEFT · client + full month CENTRED · work days RIGHT. -->
       <header class="doc-head">
         <span class="doc-company">{$companyName}</span>
-        <span class="doc-dot">·</span>
-        <span class="doc-client">{clientName} {monthShort(month)}</span>
-        {#if workDaysLabel}
-          <span class="doc-dot">·</span>
-          <span class="doc-workdays">{workDaysLabel}</span>
-        {/if}
-        {#if filtering}
-          <span class="doc-badge" title="Sites in this export">
-            {selectedSites.length} site{selectedSites.length === 1 ? '' : 's'}
-          </span>
-        {/if}
+        <span class="doc-client">{clientName} {monthLabel(month)}</span>
+        <span class="doc-right">
+          {#if workDaysLabel}
+            <span class="doc-workdays">{workDaysLabel}</span>
+          {/if}
+          {#if filtering}
+            <span class="doc-badge" title="Sites in this export">
+              {selectedSites.length} site{selectedSites.length === 1 ? '' : 's'}
+            </span>
+          {/if}
+        </span>
       </header>
       <div class="sites-grid">
         {#each selectedSites as site (site.project.id)}
@@ -197,55 +197,69 @@
 
 <style>
   /* Document chrome — mirrors the branded PDF (cream band, green totals).
-     §8.1: the header is ONE CENTERED line — `C for Clean 365 · ISG SEP · 22 Work Days`.
-     The optional sites badge floats right and is absolutely positioned so it can
-     never pull the line off centre. */
+     §8.1: the header is one row in three positions — company left, `ISG September
+     2026` centred, `22 Work Days` right. Equal 1fr side columns are what keep the
+     middle item on the true centre line, whatever the side widths are. */
   .doc-head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: baseline;
-    justify-content: center;
-    gap: 0.45rem;
-    position: relative;
+    column-gap: 0.6rem;
     background: var(--cream-100);
     border: 1px solid var(--green-300);
     border-radius: var(--radius);
-    padding: 0.55rem 4.4rem;
+    padding: 0.55rem 0.9rem;
     margin-bottom: 0.8rem;
-    text-align: center;
   }
   .doc-company {
+    justify-self: start;
     font-weight: 700;
     font-size: 1.05rem;
     color: var(--green-900);
   }
-  .doc-dot {
-    color: var(--ink-soft);
-    opacity: 0.5;
-  }
-  /* "ISG SEP" — gray kept, but bold + slightly larger so it reads as the title. */
+  /* "ISG September 2026" — gray kept, but bold + slightly larger so it reads as
+     the title. The full month name, unlike the short `SEP` code elsewhere. */
   .doc-client {
+    justify-self: center;
     font-weight: 700;
     font-size: 1.02rem;
     color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  /* Right side: the work-days count, plus the sites badge while a subset is ticked. */
+  .doc-right {
+    justify-self: end;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
   }
   /* "22 Work Days" — regular weight, same gray. */
   .doc-workdays {
     color: var(--ink-soft);
     font-size: 0.9rem;
+    white-space: nowrap;
   }
   /* Only shown while a site is unticked ("3 sites"). */
   .doc-badge {
-    position: absolute;
-    right: 0.7rem;
-    top: 50%;
-    transform: translateY(-50%);
     background: var(--green-900);
     color: #fff;
     border-radius: 999px;
     font-size: 0.78rem;
     padding: 0.15rem 0.7rem;
     white-space: nowrap;
+  }
+  /* Narrow screens: stack the three positions instead of squeezing them. */
+  @media (max-width: 700px) {
+    .doc-head {
+      grid-template-columns: 1fr;
+      row-gap: 0.2rem;
+      justify-items: center;
+    }
+    .doc-company,
+    .doc-client,
+    .doc-right {
+      justify-self: center;
+    }
   }
   /* Site selection (no-print): tick which sites go into this export. */
   .site-picker {

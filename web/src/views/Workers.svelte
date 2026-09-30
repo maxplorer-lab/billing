@@ -3,6 +3,7 @@
   import { api, ApiError } from '../api';
   import { me, notify } from '../stores';
   import { countryName } from '../../../src/lib/countries';
+  import { describeRename, isEmptyRename } from '../../../src/lib/rename';
   import { countryOptions } from '../countries';
   import type { WorkerRow } from '../../../src/lib/api';
 
@@ -135,8 +136,14 @@
     };
     try {
       if (editingId) {
-        await api.updateWorker(editingId, { ...body, active: 1 });
-        notify('Worker updated');
+        const res = await api.updateWorker(editingId, { ...body, active: 1 });
+        // §2.2: a rename is applied to every saved month and version too, so say
+        // exactly what moved instead of a bare "updated".
+        notify(
+          res.renamed && !isEmptyRename(res.renamed)
+            ? `Renamed to ${body.name} everywhere — ${describeRename(res.renamed)} updated`
+            : 'Worker updated',
+        );
       } else {
         await api.createWorker(body.name, body.city, body.country_code, body.source, body.source_note);
         notify(`${body.name} onboarded (${body.country_code})`);
@@ -173,6 +180,10 @@
     <p class="sub">
       System-wide pool of onboarded workers. Sites pick main + backfill workers from this pool, filtered by the site's country. Retired
       workers keep their history but are never offered for new assignments.
+    </p>
+    <p class="sub rename-note">
+      Renaming a worker updates their name <b>everywhere</b> — every month they appear in, on past entries and saved
+      versions alike — not just this list.
     </p>
   </div>
   <div class="stats">
@@ -298,6 +309,12 @@
     max-width: 62ch;
     font-size: 0.85rem;
     color: var(--ink-soft);
+  }
+  /* The rename notice sits under the pool blurb, a shade quieter than it. */
+  .rename-note {
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+    opacity: 0.85;
   }
   .stats { display: flex; gap: 0.5rem; }
   .stat {

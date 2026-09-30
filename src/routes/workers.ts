@@ -7,7 +7,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../middleware/auth';
 import { badRequest, forbidden, serverError } from '../middleware/errors';
-import { deleteWorker, getWorker, insertWorker, listWorkers, updateWorker } from '../db/queries';
+import { deleteWorker, getWorker, insertWorker, listWorkers, renameWorkerEverywhere, updateWorker } from '../db/queries';
 import { isValidCountryCode } from '../lib/countries';
 
 export const workerRoutes = new Hono<AppEnv>();
@@ -56,9 +56,14 @@ workerRoutes.put('/:id', async (c) => {
     const body = parseWorkerBody(raw);
     if (!body) return badRequest(c, 'name and a valid ISO country are required');
     const active = raw.active === undefined ? existing.active === 1 : raw.active === true || raw.active === 1;
+    // §2.2: a rename is not a pool-only edit. Entries denormalize the name, so
+    // propagate it to every month and every saved version first (that helper
+    // reads the stored name, so it must run before the row is overwritten).
+    const renamed = body.name === existing.name ? null : await renameWorkerEverywhere(c.env.DB, id, body.name);
     await updateWorker(c.env.DB, id, { ...body, active });
     return c.json({
       worker: { ...existing, ...body, active: active ? 1 : 0 },
+      renamed,
     });
   } catch (e) {
     return serverError(c, e);

@@ -48,9 +48,11 @@ client-facing **PDF and CSV exports** — all on the Cloudflare Workers free tie
   (not a browser printout): landscape A4, two-column grid of framed,
   brand-styled site blocks, worker tables, site totals labelled with the
   site's own name ("Milan total"), **Grand Total once on the last page** via
-  the footer callback. The header is one **centred** line — `Company · Client
-  SEP · 22 Work Days`, the client+month part bold grey and the Work Days part
-  regular — using fixed three-letter month codes (`SEP`, never `SEPT`);
+  the footer callback — a three-cell bar reading **client name left, `Grand
+  Total — September 2026` + amount right**, same as the on-screen bar. The header is one line in three positions — **company
+  left · `Client September 2026` centred** (bold grey, full month name) **·
+  `22 Work Days` right** (regular) — with fixed three-letter month codes
+  (`SEP`, never `SEPT`) everywhere except that header line;
   Public Holidays only in the workers table's PH column; no Daily Equivalent,
   formulas or per-page totals ever appear. The on-screen preview mirrors the
   PDF's look, and offers **one tick per site** so any subset can be exported
@@ -121,7 +123,7 @@ node scripts/smoke.mjs
 Verification gate before committing:
 
 ```powershell
-npm run verify      # tsc --noEmit + vitest (54 tests) + svelte-check
+npm run verify      # tsc --noEmit + vitest (64 tests) + svelte-check
 ```
 
 ## Deploy (production)
@@ -164,7 +166,7 @@ web/src/views/            Login, Setup, Clients, Projects, Users, Dashboard,
 web/src/pdf/              buildClientPdf.ts — the pdfmake export engine
 web/src/print.css         print fallback styling
 web/src/app.css           brand palette vars + base styling
-scripts/smoke.mjs         37-check end-to-end API smoke suite
+scripts/smoke.mjs         41-check end-to-end API smoke suite
 scripts/dev.ps1           one-command local server (npm run serve)
 scripts/dev.cmd           double-clickable wrapper for dev.ps1
 ```
@@ -179,6 +181,7 @@ scripts/dev.cmd           double-clickable wrapper for dev.ps1
 | Rate changes | An entry snapshots billing type + rate when first created; later project edits touch only future months (spec §2.2) unless **Apply backwards** is used, which opens a month picker listing the site's saved months (all ticked by default) and pushes the change into only those ticked — ticking nothing applies nothing. |
 | OT rate | Every OT line carries its own per-unit rate (per day for Daily, per hour for Hourly); empty = the site default, shown as the box's placeholder — the site's monthly rate for Daily, an eighth of it for Hourly. Amount = rate × quantity × multiplier, and an Hourly line over 4 h bills one full day (8 rates). Quantity takes fractions — `0.5 h` prices at half the hourly rate, on new and saved lines alike. A user-typed amount still wins. |
 | Workers list | Retired workers are hidden unless "Show retired (n)" is ticked, and are never offered in assignment pickers — an existing assignment is still shown so a site editor can never silently drop one. Sortable by any column, searchable by name/city/country/source. |
+| Renaming a worker | **System-wide, including previous months**: the pool row, every saved month's FT/BF/Extra Support/OT names and every saved version snapshot are rewritten together, and the register reports what moved (`12 months, 3 BF lines, 1 Extra Support line, 2 OT lines, 9 versions`). Exact-name matching only — `Ana` never rewrites `Anabel`; site assignments follow by id. |
 | OT amounts | User-typed amount wins; the auto-default fills until the user types an amount and keeps following Hours/rate/multiplier otherwise — reopening a saved month re-arms it for lines whose stored figure equals the default (shown blue), while a hand-typed figure stays pinned. The OT rate factor column/field is always the word **Multiplier** (`Type · Qty · Multiplier · Amount` on screen and in the PDF, `OT Multiplier` in the CSV) — never a bare `×` — with the cell value rendered as a factor, `×1.5`; 1 = plain rate, 1.5 = time and a half, 2 = double time. Hourly qty > 4 h defaults to one full day × multiplier. |
 | Missed Coverage | Clamped ≥ 0 on save (decision 6); suggestion = WorkDays − PH − Leave − ΣBF days. |
 | Frozen months | Derived from the month key vs UTC now — no cron, no stored flag. |

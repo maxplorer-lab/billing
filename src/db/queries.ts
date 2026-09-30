@@ -17,6 +17,7 @@ import type {
   WorkerRow,
 } from '../types';
 import { newId, nowIso } from '../lib/ids';
+import { renameInSnapshot, type RenameCounts } from '../lib/rename';
 import type { EntryPayload } from '../lib/validate';
 
 // ── Users ───────────────────────────────────────────────────────────────
@@ -198,6 +199,68 @@ export async function updateWorker(
 
 export async function deleteWorker(db: Env['DB'], id: string): Promise<void> {
   await db.prepare('DELETE FROM workers WHERE id = ?').bind(id).run();
+}
+
+/**
+ * Rename a pool worker EVERYWHERE (§2.2).
+ *
+ * `workers.name` is the single source, but every saved month has copied it:
+ * `monthly_entries.ft_name`, `entry_bfs.name`, `extra_support_lines.worker_name`,
+ * `ot_lines.worker_name` — and every version keeps a full JSON snapshot holding
+ * all four. Renaming only the pool row would leave past months, exports and
+ * archives showing the old name, so this rewrites all of it, across every
+ * client and every month (archived included).
+ *
+ * Matching is by name, not by id — the denormalized copies are plain strings and
+ * carry no worker reference — so it only ever touches EXACT matches; a name that
+ * merely contains the old one (Ana vs Anabel) is left alone. `project_workers`
+ * assignments reference the worker by id and therefore follow automatically.
+ */
+export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName: string): Promise<RenameCounts> {
+  const worker = await getWorker(db, id);
+  if (!worker) throw new Error('Worker not found');
+  const from = worker.name;
+  const to = newName.trim();
+  const empty: RenameCounts = { entries: 0, bfs: 0, support: 0, ot: 0, versions: 0 };
+  if (to === '' || from === to) return empty;
+
+  // Count first: the counts are what the dashboard reports back, and this is the
+  // only way to know them without trusting per-statement meta from the batch.
+  const counted = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM monthly_entries WHERE ft_name = ?) AS entries,
+              (SELECT COUNT(*) FROM entry_bfs WHERE name = ?) AS bfs,
+              (SELECT COUNT(*) FROM extra_support_lines WHERE worker_name = ?) AS support,
+              (SELECT COUNT(*) FROM ot_lines WHERE worker_name = ?) AS ot`,
+    )
+    .bind(from, from, from, from)
+    .first<Omit<RenameCounts, 'versions'>>();
+  const counts: RenameCounts = { entries: counted?.entries ?? 0, bfs: counted?.bfs ?? 0, support: counted?.support ?? 0, ot: counted?.ot ?? 0, versions: 0 };
+
+  // One batch, so the pool row and its copies can never drift apart.
+  await db.batch([
+    db.prepare('UPDATE workers SET name = ? WHERE id = ?').bind(to, id),
+    db.prepare('UPDATE monthly_entries SET ft_name = ? WHERE ft_name = ?').bind(to, from),
+    db.prepare('UPDATE entry_bfs SET name = ? WHERE name = ?').bind(to, from),
+    db.prepare('UPDATE extra_support_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
+    db.prepare('UPDATE ot_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
+  ]);
+
+  // Version snapshots are JSON, so they need rewriting in application code — but
+  // only the rows that actually contain the old name are read and re-written.
+  const versions = await db
+    .prepare('SELECT id, snapshot FROM entry_versions WHERE instr(snapshot, ?) > 0')
+    .bind(from)
+    .all<{ id: string; snapshot: string }>();
+  const writes = [];
+  for (const row of versions.results ?? []) {
+    const renamed = renameInSnapshot(row.snapshot, from, to);
+    if (renamed.changed) writes.push(db.prepare('UPDATE entry_versions SET snapshot = ? WHERE id = ?').bind(renamed.json, row.id));
+  }
+  if (writes.length > 0) await db.batch(writes);
+  counts.versions = writes.length;
+
+  return counts;
 }
 
 /** @throws if a main-worker assignment already exists for the site. */

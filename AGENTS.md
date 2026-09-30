@@ -20,8 +20,8 @@ cd web && npm install            # SPA deps
 npm run web:build                # web/build/ must exist before wrangler dev
 npm run db:migrate:local         # apply migrations/ to the local D1
 npm run dev                      # wrangler dev on :8787
-npm run verify                   # tsc + vitest (54) + svelte-check — before EVERY commit
-node scripts/smoke.mjs           # 37-check end-to-end API suite vs a running dev server
+npm run verify                   # tsc + vitest (64) + svelte-check — before EVERY commit
+node scripts/smoke.mjs           # 41-check end-to-end API suite vs a running dev server
 ```
 
 Local secrets live in `.dev.vars` (`JWT_SECRET`, gitignored; see
@@ -84,16 +84,19 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    everywhere (`SEP 2026`); Dashboard month selector **defaults to current − 1**.
    PH appears **only in the workers table's PH column** (FT row) — never as a
    standalone "Public Holidays: N" line in the PDF, the on-screen preview, or
-   anywhere else. The **export header is ONE CENTRED line** in the cream band
-   — `Company · Client MMM · N Work Days`, e.g. `C for Clean 365 · ISG SEP ·
-   22 Work Days`: centred, never left-aligned; the client+month part is **bold
-   grey** (`--ink-soft`), the Work Days part stays **regular** in the same
-   grey. It appears **once per document** — never per site block; omit the
-   count from the header if the exported sites' Work Days differ. Month codes
-   are always **three letters** (`SEP`, `OCT`, `DEC` — never `SEPT`), from the
-   explicit `MONTH_CODES` table in `web/src/format.ts`: never
-   `toLocaleDateString` (en-GB gives "Sept"). Screen and PDF headers are
-   byte-for-byte the same string — change one, change the other. In the **dashboard
+   anywhere else. The **export header is ONE LINE IN THREE POSITIONS** in the
+   cream band: **company name left**, **`Client September 2026` centred**
+   (bold grey `--ink-soft` — the title, full month name here), **`N Work Days`
+   right** (regular, same grey). The centre part must land on the page's true
+   centre line, so the two side columns are equal (screen: `grid-template-columns:
+   1fr auto 1fr`; PDF: `widths: ['*', 'auto', '*']`). It appears **once per
+   document** — never per site block; omit the count from the header if the
+   exported sites' Work Days differ. Everywhere else month codes are always
+   **three letters** (`SEP`, `OCT`, `DEC` — never `SEPT`), from the explicit
+   `MONTH_CODES` table in `web/src/format.ts`: never `toLocaleDateString`
+   (en-GB gives "Sept"); the document header is the deliberate exception that
+   spells the month out. Screen and PDF headers must render the same three
+   parts in the same order — change one, change the other. In the **dashboard
    form only**, the PH input (and FT PH chip) **and the unpaid-Leave input**
    get the red `--danger` edge + tint when > 0 (`.cost-flag`, same signal as
    Extra Costs); exports stay neutral.
@@ -159,8 +162,11 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
     `web/src/pdf/buildClientPdf.ts` is the only PDF path: landscape A4,
     two-column grid of framed site blocks (cream header bands, green
     outlined tables, green total bars), **Grand Total rendered only on the
-    last page** via the footer `(currentPage, pageCount)` callback, company
-    name from Settings in the header. `window.print`/print.css is a manual
+    last page** via the footer `(currentPage, pageCount)` callback — that
+    footer is a three-cell bar (`['*', 'auto', 'auto']`) reading **client name
+    left, `Grand Total — <Month Year>` + amount right**, exactly like the
+    on-screen grand-total bar — and the company name from Settings goes in the
+    document header's left position. `window.print`/print.css is a manual
     fallback, never the primary export. pdfmake 0.3 wiring:
     `import pdfMake from 'pdfmake/build/pdfmake'` +
     `addVirtualFileSystem` from `pdfmake/build/vfs_fonts` — column `widths`
@@ -184,13 +190,22 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
   (versions and lines before entries; entries before sites).
 - **Worker assignments are per-site rows (`project_workers`)**, filtered by
   country. The entry's FT name and BF names are snapshots from save time;
-  site re-assignment must never rewrite existing months. The same goes for
-  **renames**: a pool rename leaves saved months untouched until it is
-  propagated on purpose across `monthly_entries.ft_name`, `entry_bfs.name`,
-  `extra_support_lines`/`ot_lines.worker_name` and the `entry_versions.snapshot`
-  JSON (`replace(snapshot, '"name":"Old"', '"name":"New"')`), backing up the
-  D1 sqlite first. **Site names need no such sweep** — they are joined live
-  from `projects.name`. Extra Support and
+  site re-assignment must never rewrite existing months. **Worker renames are
+  the deliberate exception, and they are built in:** renaming a worker is
+  system-wide by design, so `PUT /api/workers/:id` calls
+  `renameWorkerEverywhere()` (`src/db/queries.ts`) whenever the name actually
+  changes — one batch rewriting the pool row plus `monthly_entries.ft_name`,
+  `entry_bfs.name`, `extra_support_lines.worker_name` and
+  `ot_lines.worker_name` for **every** month (archived included), then the JSON
+  of every `entry_versions.snapshot` that contains the old
+  name, rewritten via `renameInSnapshot()` (`src/lib/rename.ts`). Never rename
+  a worker with a bare `UPDATE workers SET name` — past months, exports and
+  archives would keep the old name. Matching is by exact whole-field value, so
+  `Ana` can never rewrite `Anabel`, and free-text "+ Other" names are only
+  touched when they are character-for-character the old name. The endpoint
+  returns the counts (`{ entries, bfs, support, ot, versions }`) and the
+  Workers register reports them in its toast. **Site names need no such
+  sweep** — they are joined live from `projects.name`. Extra Support and
   OT worker dropdowns share one candidate list: **main worker + assigned
   BFs** (BF lines themselves stay BF-only), each with the "+ Other / New
   tech…" free-text escape hatch (`other: true` swaps select → input).
@@ -232,7 +247,7 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 | `web/src/print.css` | print fallback + brand styling for plain Ctrl+P |
 | `web/src/app.css` | brand palette CSS vars + base styling |
 | `web/src/lib/month.ts` + `web/src/defaults.ts` | browser-side freeze window, short-month form, form defaults (month = current − 1) |
-| `scripts/smoke.mjs` | 37-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
+| `scripts/smoke.mjs` | 41-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
 | `scripts/dev.ps1` | One-command local server (`npm run serve`): deps + `.dev.vars` + migrations + SPA build + `wrangler dev`, then polls until it answers 200. `dev.cmd` is the double-clickable wrapper. Pure ASCII so legacy consoles render it |
 
 ## Reproduction recipe (fresh machine)

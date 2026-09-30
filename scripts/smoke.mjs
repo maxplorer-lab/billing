@@ -148,10 +148,10 @@ const saved = await api('PUT', '/api/entries', {
       { name: radoName, days_worked: 2 },
       { name: 'New Tech', days_worked: 1 },
     ],
-    extra_support: [{ worker_name: 'Ana', days: 1, rate_minor: 10000 }],
+    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
     // §2.4: one line with an explicit OT rate, one without (→ 0 = site default).
     ot_lines: [
-      { worker_name: 'Rado', ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
+      { worker_name: radoName, ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
       { worker_name: 'Ana', ot_type: 'daily', quantity: 1, multiplier: 2, amount_minor: 40000 },
       // §2.4: fractional hours are allowed — half an hour, default rate.
       { worker_name: 'Ana', ot_type: 'hourly', quantity: 0.5, multiplier: 1, rate_minor: 0, amount_minor: halfHourMinor },
@@ -201,9 +201,9 @@ const savedV2 = await api('PUT', '/api/entries', {
       { name: radoName, days_worked: 2 },
       { name: 'New Tech', days_worked: 1 },
     ],
-    extra_support: [{ worker_name: 'Ana', days: 1, rate_minor: 10000 }],
+    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
     ot_lines: [
-      { worker_name: 'Rado', ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
+      { worker_name: radoName, ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
     ],
   },
 });
@@ -223,6 +223,67 @@ const versions = await api('GET', `/api/entries/${entry.json.entry.id}/versions`
 check('version history has v1+v2', versions.json?.versions?.length === 2, JSON.stringify(versions.json?.versions?.map((v) => v.version)));
 const archived = await api('POST', `/api/entries/${entry.json.entry.id}/versions/1/archive`);
 check('manual archive of v1', archived.status === 200);
+
+// ── Worker rename propagation (§2.2) ──
+// Entry names are denormalized strings, so renaming a pool worker has to rewrite
+// every month, every line and every saved version — not just the pool row.
+const anaRenamed = `${anaName} Silva`;
+const poolRename = await api('PUT', `/api/workers/${wAna.json.worker.id}`, {
+  name: anaRenamed,
+  city: 'Test City',
+  country_code: 'GR',
+  source: 'recruiter',
+  source_note: 'SmokeRecruit',
+});
+check(
+  'worker rename reports what it propagated (months, lines, versions)',
+  poolRename.status === 200 &&
+    poolRename.json?.worker?.name === anaRenamed &&
+    poolRename.json?.renamed?.entries >= 1 &&
+    poolRename.json?.renamed?.support >= 1 &&
+    poolRename.json?.renamed?.versions >= 2,
+  JSON.stringify(poolRename.json?.renamed),
+);
+const renamedEntry = await api('GET', `/api/entries?project_id=${projectId}&month=${month}`);
+check(
+  'rename reaches the saved FT name + Extra Support line, sparing look-alike names',
+  renamedEntry.json?.entry?.ft_name === anaRenamed &&
+    renamedEntry.json?.extraSupport?.[0]?.worker_name === anaRenamed &&
+    renamedEntry.json?.bfs?.some((b) => b.name === 'New Tech') === true,
+  JSON.stringify({
+    ft: renamedEntry.json?.entry?.ft_name,
+    support: renamedEntry.json?.extraSupport?.[0]?.worker_name,
+    bfs: renamedEntry.json?.bfs?.map((b) => b.name),
+  }),
+);
+const archivedSnap = await api('GET', `/api/entries/${entry.json.entry.id}/versions/1`);
+check(
+  'rename rewrites the archived version snapshot too',
+  archivedSnap.status === 200 &&
+    archivedSnap.json?.snapshot?.ft_name === anaRenamed &&
+    archivedSnap.json?.snapshot?.extra_support?.[0]?.worker_name === anaRenamed,
+  JSON.stringify(archivedSnap.json?.snapshot?.ft_name),
+);
+const radoRenamed = `${radoName} II`;
+const bfRename = await api('PUT', `/api/workers/${wRado.json.worker.id}`, {
+  name: radoRenamed,
+  city: 'Test City',
+  country_code: 'GR',
+});
+const afterBfRename = await api('GET', `/api/entries?project_id=${projectId}&month=${month}`);
+const siteRenamed = await api('GET', `/api/projects/${projectId}`);
+check(
+  'rename reaches BF + OT line names and the site assignment label',
+  bfRename.status === 200 &&
+    afterBfRename.json?.bfs?.[0]?.name === radoRenamed &&
+    afterBfRename.json?.otLines?.[0]?.worker_name === radoRenamed &&
+    siteRenamed.json?.workerNames?.main === anaRenamed,
+  JSON.stringify({
+    bf: afterBfRename.json?.bfs?.[0]?.name,
+    ot: afterBfRename.json?.otLines?.[0]?.worker_name,
+    main: siteRenamed.json?.workerNames?.main,
+  }),
+);
 
 // ── Summary + CSV ──
 const summary = await api('GET', `/api/summary?client_id=${clientId}&month=${month}`);
