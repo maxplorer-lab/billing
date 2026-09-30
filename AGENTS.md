@@ -21,7 +21,7 @@ npm run web:build                # web/build/ must exist before wrangler dev
 npm run db:migrate:local         # apply migrations/ to the local D1
 npm run dev                      # wrangler dev on :8787
 npm run verify                   # tsc + vitest (54) + svelte-check — before EVERY commit
-node scripts/smoke.mjs           # 36-check end-to-end API suite vs a running dev server
+node scripts/smoke.mjs           # 37-check end-to-end API suite vs a running dev server
 ```
 
 Local secrets live in `.dev.vars` (`JWT_SECRET`, gitignored; see
@@ -68,7 +68,8 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    `.5` bills at that line's **Half Day Rate**, which defaults to **half the
    applicable full rate** when the stored value is 0; > 0 overrides. Numeric
    inputs are `type="text" inputmode="decimal|numeric"` — manual typing only,
-   no spinners, no wheel stepping.
+   no spinners, no wheel stepping. OT quantities take fractions the same way:
+   `0.5` h is half the hourly rate.
 8. **Rounding (§5.4):** FT + BF day-based amounts (incl. half-day portions)
    are reconciled by **largest-remainder** so shares sum exactly to the site
    total — no phantom cents. OT and Extra Support round **independently** and
@@ -199,8 +200,12 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
   share per hour), matching the half-day-rate convention; the dashboard shows
   that default as the box's placeholder and a typed value overrides it for
   that line only. Math: `rate × quantity × multiplier`, except an Hourly line
-  over 4 h which bills one full day (8 rates). The stored `amount_minor` is
-  still the billed figure. The **multiplier** (`1` plain, `1.5`
+  over 4 h which bills one full day (8 rates). Quantity is fraction-capable:
+  **`0.5 h` is a first-class OT line** and prices at half the hourly rate.
+  The stored `amount_minor` is still the billed figure, and it keeps following
+  its inputs until the user types their own — reopening a saved month re-arms
+  that for lines whose stored figure equals the formula (`otAmountIsAuto`),
+  while a stored figure that differs was typed on purpose and stays pinned. The **multiplier** (`1` plain, `1.5`
   time and a half) scales the rate. The column/field is always the word
   **`Multiplier`** (`Type · Qty · Multiplier · Amount` on the on-screen site
   card and in the PDF; `OT Multiplier` in the CSV), never a bare `×`; the cell
@@ -227,7 +232,7 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 | `web/src/print.css` | print fallback + brand styling for plain Ctrl+P |
 | `web/src/app.css` | brand palette CSS vars + base styling |
 | `web/src/lib/month.ts` + `web/src/defaults.ts` | browser-side freeze window, short-month form, form defaults (month = current − 1) |
-| `scripts/smoke.mjs` | 36-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
+| `scripts/smoke.mjs` | 37-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
 | `scripts/dev.ps1` | One-command local server (`npm run serve`): deps + `.dev.vars` + migrations + SPA build + `wrangler dev`, then polls until it answers 200. `dev.cmd` is the double-clickable wrapper. Pure ASCII so legacy consoles render it |
 
 ## Reproduction recipe (fresh machine)

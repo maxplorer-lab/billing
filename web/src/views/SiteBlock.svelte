@@ -5,11 +5,13 @@
   let { site }: { site: SummarySite } = $props();
 
   let currency = $derived(site.project.currency);
+  /** City, or the address when no city is set — the grey location after the name. */
+  let location = $derived(site.project.city || site.project.address);
 </script>
 
 <section class="site-block">
   <header class="site-head">
-    <h3>{site.project.name}{site.project.city ? ` — ${site.project.city}` : site.project.address ? ` — ${site.project.address}` : ''}</h3>
+    <h3>{site.project.name}{#if location}<span class="addr"> — {location}</span>{/if}</h3>
     <span class="rate">{site.billingType} · {fmtMoney(site.rateMinor, currency)}</span>
   </header>
 
@@ -109,6 +111,11 @@
     margin: 0;
     font-size: 0.95rem;
     color: var(--green-900);
+  }
+  /* Address/city reads as secondary info: grey and never bold. */
+  .addr {
+    color: var(--ink-soft);
+    font-weight: normal;
   }
   .rate {
     color: var(--ink-soft);

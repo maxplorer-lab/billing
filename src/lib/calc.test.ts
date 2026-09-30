@@ -9,6 +9,7 @@ import {
   ftDaysDefault,
   missedCoverageDefault,
   otAmount,
+  otAmountIsAuto,
   otDefaultRateMinor,
   reconcileShares,
 } from './calc';
@@ -226,6 +227,25 @@ describe('otAmount (§2.4 OT rate)', () => {
   it('offers the daily equivalent as the placeholder for Daily and an eighth for Hourly', () => {
     expect(otDefaultRateMinor('daily', dailyEq)).toBe(dailyEq);
     expect(otDefaultRateMinor('hourly', dailyEq)).toBe(Math.round(dailyEq / 8));
+  });
+
+  it('prices half an hour at half the hourly default', () => {
+    const halfHour = otAmount('hourly', 0.5, 1, 0, dailyEq);
+    expect(halfHour).toBe(Math.round((dailyEq / 8) / 2));
+    // With an explicit rate the quarter/half falls out of the same product.
+    expect(otAmount('hourly', 0.5, 1.5, 29_546, dailyEq)).toBe(Math.round(0.5 * 29_546 * 1.5));
+  });
+
+  it('keeps a stored figure that IS the default auto, and pins anything else', () => {
+    // Reopening a saved month: a stored amount equal to the formula stays live,
+    // so editing Hours re-defaults it (0.5 h → half the hourly rate).
+    const stored = otAmount('hourly', 2, 1.5, 0, dailyEq);
+    expect(otAmountIsAuto(stored, 'hourly', 2, 1.5, 0, dailyEq)).toBe(true);
+    // A figure the user typed is never treated as auto.
+    expect(otAmountIsAuto(stored + 1, 'hourly', 2, 1.5, 0, dailyEq)).toBe(false);
+    expect(otAmountIsAuto(50_000, 'daily', 1, 1, 0, dailyEq)).toBe(false);
+    // Blank is auto — there is nothing to pin.
+    expect(otAmountIsAuto(0, 'hourly', 2, 1.5, 0, dailyEq)).toBe(true);
   });
 });
 

@@ -126,6 +126,9 @@ const blocked = await api('PUT', '/api/entries', {
 });
 check('save with empty BF name is rejected (400)', blocked.status === 400, JSON.stringify(blocked.json));
 
+// Half an hour of OT prices at half the hourly default (dailyEq ÷ 8 ÷ 2).
+const halfHourMinor = Math.round((0.5 * entry.json.dailyEquivalentMinor) / 8);
+
 // ── Valid save → v2 ──
 const saved = await api('PUT', '/api/entries', {
   project_id: projectId,
@@ -150,6 +153,8 @@ const saved = await api('PUT', '/api/entries', {
     ot_lines: [
       { worker_name: 'Rado', ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
       { worker_name: 'Ana', ot_type: 'daily', quantity: 1, multiplier: 2, amount_minor: 40000 },
+      // §2.4: fractional hours are allowed — half an hour, default rate.
+      { worker_name: 'Ana', ot_type: 'hourly', quantity: 0.5, multiplier: 1, rate_minor: 0, amount_minor: halfHourMinor },
     ],
   },
 });
@@ -164,6 +169,16 @@ check(
     afterV1.json?.otLines?.[0]?.amount_minor === 18750 &&
     afterV1.json?.otLines?.[1]?.rate_minor === 0,
   JSON.stringify(afterV1.json?.otLines?.map((l) => ({ r: l.rate_minor, a: l.amount_minor }))),
+);
+
+// §2.4: 0.5 h must survive the round-trip as a fraction (never rounded to 0/1)
+// and price at half the hourly default.
+check(
+  'OT line of 0.5 h round-trips and prices at half the hourly default',
+  afterV1.json?.otLines?.[2]?.quantity === 0.5 &&
+    afterV1.json?.otLines?.[2]?.ot_type === 'hourly' &&
+    afterV1.json?.otLines?.[2]?.amount_minor === halfHourMinor,
+  JSON.stringify({ ...afterV1.json?.otLines?.[2], expectedAmount: halfHourMinor }),
 );
 
 // ── Explicit new-version save → v2 ──

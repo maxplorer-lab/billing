@@ -791,7 +791,8 @@
         <p class="note">
           OT rate defaults to the site's daily equivalent for a Daily line and an eighth of it per hour for an Hourly line — type a value to
           override it. Multiplier is the OT rate factor: 1 = plain rate, 1.5 = time and a half, 2 = double time. The amount defaults to OT rate
-          × quantity × multiplier (an Hourly line over 4 h bills one full day), and your own amount always wins.
+          × quantity × multiplier (an Hourly line over 4 h bills one full day) and keeps following those inputs — half an hour re-prices to
+          half the hourly rate, including on a saved month — until you type an amount of your own, which then stays put (blue = auto).
         </p>
         {#if form.otLines.length === 0}<p class="empty">None.</p>{/if}          {#each form.otLines as l}
           <div class="row line">
@@ -833,7 +834,14 @@
               <input class="num" inputmode="decimal" bind:value={l.multiplier} oninput={() => otRecalc(l)} />
             </label>
             <label class="days-label">Amount
-              <input class="num" inputmode="decimal" bind:value={l.amount} oninput={() => (l.amountTouched = true)} />
+              <input
+                class="num auto-cell"
+                class:blue={!l.amountTouched && l.amount !== ''}
+                inputmode="decimal"
+                bind:value={l.amount}
+                oninput={() => (l.amountTouched = true)}
+                title="Auto while it follows OT rate × quantity × multiplier — type your own amount to pin it"
+              />
             </label>
             {#if l.otType === 'hourly' && (parseFloat(l.quantity) || 0) > 4 && !l.amountTouched}
               <span class="chip" title="More than 4 hours defaults to one full day">= 1 day</span>

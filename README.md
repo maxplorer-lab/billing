@@ -164,7 +164,7 @@ web/src/views/            Login, Setup, Clients, Projects, Users, Dashboard,
 web/src/pdf/              buildClientPdf.ts — the pdfmake export engine
 web/src/print.css         print fallback styling
 web/src/app.css           brand palette vars + base styling
-scripts/smoke.mjs         36-check end-to-end API smoke suite
+scripts/smoke.mjs         37-check end-to-end API smoke suite
 scripts/dev.ps1           one-command local server (npm run serve)
 scripts/dev.cmd           double-clickable wrapper for dev.ps1
 ```
@@ -177,9 +177,9 @@ scripts/dev.cmd           double-clickable wrapper for dev.ps1
 | Auto-calc | Monthly sites: FT Days Worked + Missed Coverage **always recompute** on every upstream change, overriding earlier manual edits (an override holds until the next upstream change). Daily sites: suggestions only. Auto cells blue > 0; Missed Coverage red > 0. |
 | Leave → BF | Exactly **one** automation line, ever. Its days re-sync to Leave on **every** Leave edit (over manual edits); deleting it lets the next Leave edit recreate it. |
 | Rate changes | An entry snapshots billing type + rate when first created; later project edits touch only future months (spec §2.2) unless **Apply backwards** is used, which opens a month picker listing the site's saved months (all ticked by default) and pushes the change into only those ticked — ticking nothing applies nothing. |
-| OT rate | Every OT line carries its own per-unit rate (per day for Daily, per hour for Hourly); empty = the site default, shown as the box's placeholder — the site's monthly rate for Daily, an eighth of it for Hourly. Amount = rate × quantity × multiplier, and an Hourly line over 4 h bills one full day (8 rates). A user-typed amount still wins. |
+| OT rate | Every OT line carries its own per-unit rate (per day for Daily, per hour for Hourly); empty = the site default, shown as the box's placeholder — the site's monthly rate for Daily, an eighth of it for Hourly. Amount = rate × quantity × multiplier, and an Hourly line over 4 h bills one full day (8 rates). Quantity takes fractions — `0.5 h` prices at half the hourly rate, on new and saved lines alike. A user-typed amount still wins. |
 | Workers list | Retired workers are hidden unless "Show retired (n)" is ticked, and are never offered in assignment pickers — an existing assignment is still shown so a site editor can never silently drop one. Sortable by any column, searchable by name/city/country/source. |
-| OT amounts | User-typed amount wins; the auto-default fills until the user edits the amount field. The OT rate factor column/field is always the word **Multiplier** (`Type · Qty · Multiplier · Amount` on screen and in the PDF, `OT Multiplier` in the CSV) — never a bare `×` — with the cell value rendered as a factor, `×1.5`; 1 = plain rate, 1.5 = time and a half, 2 = double time. Hourly qty > 4 h defaults to one full day × multiplier. |
+| OT amounts | User-typed amount wins; the auto-default fills until the user types an amount and keeps following Hours/rate/multiplier otherwise — reopening a saved month re-arms it for lines whose stored figure equals the default (shown blue), while a hand-typed figure stays pinned. The OT rate factor column/field is always the word **Multiplier** (`Type · Qty · Multiplier · Amount` on screen and in the PDF, `OT Multiplier` in the CSV) — never a bare `×` — with the cell value rendered as a factor, `×1.5`; 1 = plain rate, 1.5 = time and a half, 2 = double time. Hourly qty > 4 h defaults to one full day × multiplier. |
 | Missed Coverage | Clamped ≥ 0 on save (decision 6); suggestion = WorkDays − PH − Leave − ΣBF days. |
 | Frozen months | Derived from the month key vs UTC now — no cron, no stored flag. |
 | Archive | A flag on a version row; multiple archived versions per month coexist. |

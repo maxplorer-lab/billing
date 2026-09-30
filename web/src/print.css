@@ -92,7 +92,7 @@
 
   .grand-total {
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: 4mm;
     background: #9fcb98;
     color: #346739;

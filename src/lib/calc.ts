@@ -148,6 +148,29 @@ export function otAmount(
   return Math.round(quantity * rateMinor * mult);
 }
 
+/**
+ * Is a STORED OT amount just what the default formula produces — i.e. nobody
+ * typed it?
+ *
+ * The dashboard asks this when a saved month is opened. A line whose amount
+ * equals the formula stays **auto**, so editing its Hours / rate / multiplier
+ * re-defaults the figure (0.5 h on a saved line drops to half the hourly
+ * rate). A figure that differs from the formula was typed on purpose and is
+ * never overwritten by a later input change. A blank amount (0) is always
+ * auto — it has nothing to pin.
+ */
+export function otAmountIsAuto(
+  storedAmountMinor: number,
+  otType: OtType,
+  quantity: number,
+  multiplier: number,
+  rateMinor: number,
+  dailyEquivalentMinor: number,
+): boolean {
+  if (storedAmountMinor <= 0) return true;
+  return storedAmountMinor === otAmount(otType, quantity, multiplier, rateMinor, dailyEquivalentMinor);
+}
+
 export interface WorkerShares {
   ft: number;
   bfs: number[];

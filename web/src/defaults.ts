@@ -5,6 +5,7 @@
  */
 import type { EntryResponse } from '../../src/lib/api';
 import { countWorkDays } from '../../src/lib/workdays';
+import { otAmountIsAuto } from '../../src/lib/calc';
 
 export interface EntryFormState {
   workDays: string;
@@ -73,7 +74,10 @@ export function toFormState(res: EntryResponse): EntryFormState {
       multiplier: l.multiplier === 0 ? '' : String(l.multiplier),
       rate: l.rate_minor === 0 ? '' : (l.rate_minor / 100).toFixed(2),
       amount: l.amount_minor === 0 ? '' : (l.amount_minor / 100).toFixed(2),
-      amountTouched: l.amount_minor !== 0,
+      // A stored amount that IS the default formula's output stays live, so
+      // editing Hours/rate/multiplier re-defaults it (e.g. 0.5 h → half the
+      // hourly rate). A hand-typed figure is pinned and never overwritten.
+      amountTouched: !otAmountIsAuto(l.amount_minor, l.ot_type, l.quantity, l.multiplier, l.rate_minor, dailyEq),
     })),
   };
 }
@@ -125,7 +129,8 @@ export function ftDaysSuggestion(f: EntryFormState): number {
  * summary and the tests use one formula:
  *   - `otDefaultRateMinor` → the rate shown as the OT rate box's placeholder
  *   - `otAmount`           → the auto-amount (0 rate = "use the site default")
- * A typed amount always wins once present (`amountTouched`); the old rule
- * "hourly > 4 h = one full day" is kept inside `otAmount`.
+ *   - `otAmountIsAuto`     → whether a stored figure is still the default one
+ * A typed amount always wins (`amountTouched`); the old rule "hourly > 4 h =
+ * one full day" is kept inside `otAmount`.
  */
 export { otAmount, otDefaultRateMinor } from '../../src/lib/calc';

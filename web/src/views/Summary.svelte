@@ -169,8 +169,11 @@
         {/each}
       </div>
       <div class="grand-total">
-        <span>Grand Total — {monthLabel(month)}</span>
-        <b>{new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(selectedTotal / 100)}</b>
+        <span class="gt-client">{clientName}</span>
+        <span class="gt-right">
+          <span>Grand Total — {monthLabel(month)}</span>
+          <b>{new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(selectedTotal / 100)}</b>
+        </span>
       </div>
     </div>
 
@@ -283,8 +286,11 @@
     }
   }
   .grand-total {
+    /* §8.3: client name on the LEFT, the label + amount group hard RIGHT.
+       gt-right keeps its own inner gap so the label and its figure stay
+       paired exactly as before this change. */
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
     align-items: baseline;
     gap: 0.8rem;
     background: var(--green-300);
@@ -293,6 +299,15 @@
     padding: 0.45rem 0.9rem;
     margin-top: 0.8rem;
     font-size: 1.02rem;
+  }
+  .gt-client {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .gt-right {
+    display: flex;
+    align-items: baseline;
+    gap: 0.8rem;
   }
   .grand-total b {
     font-size: 1.1rem;
