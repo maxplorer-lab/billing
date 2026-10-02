@@ -436,6 +436,107 @@ check(
   JSON.stringify(noneApplied.json),
 );
 
+// ── Dispatch / on-request sites (§2.3, §3) ──
+// A dispatch site has NO main worker, is only linked to workers, and bills each
+// line's days at the site's daily rate. A month may hold 30 days or none.
+const dispatchSite = await api('POST', '/api/projects', {
+  client_id: clientId,
+  name: 'Tower D (dispatch)',
+  address: '4 Main St',
+  country_code: 'GR',
+  billing_type: 'dispatch',
+  currency: 'EUR',
+  rate_minor: 8000,
+  main_worker_id: wAna.json.worker.id, // must be ignored — dispatch has no main worker
+  bf_worker_ids: [wRado.json.worker.id, wZaka.json.worker.id],
+});
+check(
+  'dispatch site created with the dispatch billing type',
+  dispatchSite.status === 201 && dispatchSite.json?.project?.billing_type === 'dispatch',
+  JSON.stringify(dispatchSite.json),
+);
+const dispatchId = dispatchSite.json.project.id;
+const dispatchDetail = await api('GET', `/api/projects/${dispatchId}`);
+check(
+  'dispatch site has no main worker and keeps its linked workers',
+  dispatchDetail.json?.workerNames?.main === '' && dispatchDetail.json?.workerNames?.bfs?.length === 2,
+  JSON.stringify(dispatchDetail.json?.workerNames),
+);
+const dispatchEntry = await api('GET', `/api/entries?project_id=${dispatchId}&month=${month}`);
+check(
+  'dispatch entry has an empty FT name and no seeded FT/BF days',
+  dispatchEntry.json?.entry?.billing_type === 'dispatch' &&
+    dispatchEntry.json?.entry?.ft_name === '' &&
+    dispatchEntry.json?.entry?.ft_days_worked === 0 &&
+    (dispatchEntry.json?.bfs?.length ?? -1) === 0,
+  JSON.stringify(dispatchEntry.json?.entry),
+);
+// An empty worker name on a dispatch line blocks the save, exactly like a BF line.
+const badDispatch = await api('PUT', '/api/entries', {
+  project_id: dispatchId,
+  month,
+  base_version: dispatchEntry.json.entry.current_version,
+  payload: { work_days: 22, dispatch_lines: [{ worker_name: '', days: 3, notes: 'X' }] },
+});
+check('dispatch line with no worker is rejected (400)', badDispatch.status === 400, JSON.stringify(badDispatch.json));
+const savedDispatch = await api('PUT', '/api/entries', {
+  project_id: dispatchId,
+  month,
+  base_version: dispatchEntry.json.entry.current_version,
+  payload: {
+    work_days: 22,
+    dispatch_lines: [
+      { worker_name: radoRenamed, days: 7, notes: 'TICK-100' },
+      { worker_name: wZaka.json.worker.name, days: 5, notes: '' },
+    ],
+  },
+});
+check('dispatch save with worker+days+notes lines succeeds', savedDispatch.status === 200, JSON.stringify(savedDispatch.json));
+const dispatchRead = await api('GET', `/api/entries?project_id=${dispatchId}&month=${month}`);
+check(
+  'dispatch lines round-trip worker, days and the per-line note',
+  dispatchRead.json?.dispatchLines?.length === 2 &&
+    dispatchRead.json?.dispatchLines?.[0]?.worker_name === radoRenamed &&
+    dispatchRead.json?.dispatchLines?.[0]?.days === 7 &&
+    dispatchRead.json?.dispatchLines?.[0]?.notes === 'TICK-100',
+  JSON.stringify(dispatchRead.json?.dispatchLines),
+);
+// Summary: labelled Dispatch, and billed as Σ days × daily rate (12 × €80).
+const dispatchSummary = await api('GET', `/api/summary?client_id=${clientId}&month=${month}&project_id=${dispatchId}`);
+check(
+  'dispatch summary labels the type Dispatch and bills Σ days × daily rate',
+  dispatchSummary.json?.sites?.[0]?.billingType === 'Dispatch' &&
+    dispatchSummary.json?.sites?.[0]?.siteTotal === 12 * 8000 &&
+    dispatchSummary.json?.sites?.[0]?.dispatchLines?.[0]?.notes === 'TICK-100',
+  JSON.stringify({ total: dispatchSummary.json?.sites?.[0]?.siteTotal, type: dispatchSummary.json?.sites?.[0]?.billingType }),
+);
+const dispatchCsv = await api('GET', `/api/summary/summary.csv?client_id=${clientId}&month=${month}&project_ids=${dispatchId}`);
+check(
+  'dispatch CSV carries the Dispatch kind and the per-line note',
+  dispatchCsv.status === 200 && dispatchCsv.text.includes('TICK-100') && dispatchCsv.text.includes('Dispatch'),
+  dispatchCsv.text.split('\r\n').find((l) => l.includes('TICK-100')) ?? '',
+);
+// A dispatch month with no lines is valid and bills nothing (30 days or none).
+const emptyDispatch = await api('GET', `/api/entries?project_id=${dispatchId}&month=${nextMonth}`);
+check(
+  'a dispatch month with no lines exists and bills nothing',
+  emptyDispatch.status === 200 &&
+    emptyDispatch.json?.entry?.billing_type === 'dispatch' &&
+    (emptyDispatch.json?.dispatchLines?.length ?? -1) === 0,
+  JSON.stringify(emptyDispatch.json?.entry),
+);
+// §2.2: renaming a worker must also rewrite dispatch line names.
+const zakaRenamed = `${wZaka.json.worker.name} III`;
+const zakaRename = await api('PUT', `/api/workers/${wZaka.json.worker.id}`, { name: zakaRenamed, city: 'Test City', country_code: 'GR' });
+const afterZakaRename = await api('GET', `/api/entries?project_id=${dispatchId}&month=${month}`);
+check(
+  'renaming a worker rewrites dispatch lines and reports the count',
+  zakaRename.status === 200 &&
+    (zakaRename.json?.renamed?.dispatch ?? 0) >= 1 &&
+    afterZakaRename.json?.dispatchLines?.[1]?.worker_name === zakaRenamed,
+  JSON.stringify({ renamed: zakaRename.json?.renamed, line: afterZakaRename.json?.dispatchLines?.[1]?.worker_name }),
+);
+
 // ── Viewer role (create, then verify read-only) ──
 const viewer = await api('POST', '/api/users', { username: 'smokeviewer', password: 'viewer-pass-1', role: 'viewer' });
 check(

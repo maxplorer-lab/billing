@@ -109,7 +109,7 @@
       {#each projects as p (p.id)}
         <button class="ghost site" class:sel={p.id === projectId} onclick={() => (projectId = p.id)}>
           <span class="site-name">{p.name}</span>
-          <span class="site-sub">{p.billing_type === 'monthly' ? 'Monthly' : 'Daily'}{p.archived ? ' · archived' : ''}</span>
+          <span class="site-sub">{p.billing_type === 'monthly' ? 'Monthly' : p.billing_type === 'daily' ? 'Daily' : 'Dispatch'}{p.archived ? ' · archived' : ''}</span>
         </button>
       {/each}
     </aside>

@@ -22,7 +22,7 @@ import {
 
 export const projectRoutes = new Hono<AppEnv>();
 
-const BILLING_TYPES = ['monthly', 'daily'] as const;
+const BILLING_TYPES = ['monthly', 'daily', 'dispatch'] as const;
 const CURRENCIES = ['EUR', 'USD', 'GBP'] as const;
 const ROLES = ['main', 'bf'] as const;
 
@@ -78,7 +78,13 @@ projectRoutes.post('/', async (c) => {
     const body = parseProjectBody(raw);
     if (!body) return badRequest(c, 'name, client_id, country_code, billing_type, currency and a positive rate are required');
     const project = await insertProject(c.env.DB, body);
-    const mainWorkerId = typeof raw.main_worker_id === 'string' && raw.main_worker_id ? raw.main_worker_id : null;
+    // §2.3 dispatch: no primary worker — a dispatch site is only linked to workers.
+    const mainWorkerId =
+      body.billing_type === 'dispatch'
+        ? null
+        : typeof raw.main_worker_id === 'string' && raw.main_worker_id
+          ? raw.main_worker_id
+          : null;
     const bfWorkerIds = Array.isArray(raw.bf_worker_ids) ? raw.bf_worker_ids.filter((v): v is string => typeof v === 'string') : [];
     await setProjectWorkers(c.env.DB, project.id, mainWorkerId, bfWorkerIds);
     const names = await getProjectWorkerNames(c.env.DB, project.id);
@@ -113,7 +119,13 @@ projectRoutes.put('/:id', async (c) => {
     const body = parseProjectBody(raw);
     if (!body) return badRequest(c, 'name, client_id, country_code, billing_type, currency and a positive rate are required');
     await updateProject(c.env.DB, id, body);
-    const mainWorkerId = typeof raw.main_worker_id === 'string' && raw.main_worker_id ? raw.main_worker_id : null;
+    // §2.3 dispatch: no primary worker — a dispatch site is only linked to workers.
+    const mainWorkerId =
+      body.billing_type === 'dispatch'
+        ? null
+        : typeof raw.main_worker_id === 'string' && raw.main_worker_id
+          ? raw.main_worker_id
+          : null;
     const bfWorkerIds = Array.isArray(raw.bf_worker_ids) ? raw.bf_worker_ids.filter((v): v is string => typeof v === 'string') : [];
     await setProjectWorkers(c.env.DB, id, mainWorkerId, bfWorkerIds);
 

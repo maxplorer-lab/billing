@@ -3,11 +3,11 @@
  *
  * A worker lives once in the pool (`workers.name`), but every saved month
  * denormalizes that name: `monthly_entries.ft_name`, `entry_bfs.name`,
- * `extra_support_lines.worker_name`, `ot_lines.worker_name` — and every version
- * additionally stores a full JSON snapshot holding all four. So renaming a
- * worker has to rewrite those copies too, or past months keep showing the old
- * name. Site assignments (`project_workers`) reference the worker by id, so
- * they follow on their own.
+ * `extra_support_lines.worker_name`, `ot_lines.worker_name` and
+ * `dispatch_lines.worker_name` — and every version additionally stores a full
+ * JSON snapshot holding all of them. So renaming a worker has to rewrite those
+ * copies too, or past months keep showing the old name. Site assignments
+ * (`project_workers`) reference the worker by id, so they follow on their own.
  *
  * Matching is by EXACT whole-field value, never a substring: renaming `Ana`
  * can never quietly rewrite `Anabel`, and a free-text "+ Other / New tech…"
@@ -21,7 +21,7 @@ export interface SnapshotRename {
 }
 
 /** Fields inside a version snapshot that carry a worker name. */
-const LINE_KEYS = ['bfs', 'extra_support', 'ot_lines'] as const;
+const LINE_KEYS = ['bfs', 'dispatch_lines', 'extra_support', 'ot_lines'] as const;
 
 /**
  * Rewrite the worker name inside one stored version snapshot. Unparseable or
@@ -69,6 +69,8 @@ export interface RenameCounts {
   entries: number;
   /** Backfill lines renamed. */
   bfs: number;
+  /** Dispatch lines renamed. */
+  dispatch: number;
   /** Extra Support lines renamed. */
   support: number;
   /** Overtime lines renamed. */
@@ -79,7 +81,7 @@ export interface RenameCounts {
 
 /** True when a rename touched nothing at all. */
 export function isEmptyRename(c: RenameCounts): boolean {
-  return c.entries + c.bfs + c.support + c.ot + c.versions === 0;
+  return c.entries + c.bfs + c.dispatch + c.support + c.ot + c.versions === 0;
 }
 
 /** "12 months, 3 BF lines, 1 OT line, 9 versions" — for the dashboard toast. */
@@ -90,6 +92,7 @@ export function describeRename(c: RenameCounts): string {
   };
   add(c.entries, 'month');
   add(c.bfs, 'BF line');
+  add(c.dispatch, 'dispatch line');
   add(c.support, 'Extra Support line');
   add(c.ot, 'OT line');
   add(c.versions, 'version');

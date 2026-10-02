@@ -75,20 +75,29 @@ describe('renameInSnapshot', () => {
     expect(res.changed).toBe(true);
     expect(JSON.parse(res.json).ft_name).toBe('Ana Silva');
   });
+
+  it('renames dispatch line worker names too', () => {
+    const json = snap({ dispatch_lines: [{ worker_name: 'Rado', days: 3, notes: 'TICK-1' }] });
+    const res = renameInSnapshot(json, 'Rado', 'Rado Novo');
+    expect(res.changed).toBe(true);
+    const out = JSON.parse(res.json);
+    expect(out.dispatch_lines[0].worker_name).toBe('Rado Novo');
+    expect(out.dispatch_lines[0].notes).toBe('TICK-1'); // notes never touched
+  });
 });
 
 describe('rename counting helpers', () => {
   it('describes the spread of a rename for the dashboard toast', () => {
-    expect(describeRename({ entries: 12, bfs: 3, support: 0, ot: 1, versions: 9 })).toBe(
+    expect(describeRename({ entries: 12, bfs: 3, dispatch: 0, support: 0, ot: 1, versions: 9 })).toBe(
       '12 months, 3 BF lines, 1 OT line, 9 versions',
     );
-    expect(describeRename({ entries: 1, bfs: 1, support: 1, ot: 0, versions: 0 })).toBe(
-      '1 month, 1 BF line, 1 Extra Support line',
+    expect(describeRename({ entries: 1, bfs: 1, dispatch: 2, support: 1, ot: 0, versions: 0 })).toBe(
+      '1 month, 1 BF line, 2 dispatch lines, 1 Extra Support line',
     );
   });
 
   it('reports an empty rename', () => {
-    expect(isEmptyRename({ entries: 0, bfs: 0, support: 0, ot: 0, versions: 0 })).toBe(true);
-    expect(isEmptyRename({ entries: 0, bfs: 0, support: 0, ot: 0, versions: 1 })).toBe(false);
+    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 0, support: 0, ot: 0, versions: 0 })).toBe(true);
+    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 1, support: 0, ot: 0, versions: 0 })).toBe(false);
   });
 });

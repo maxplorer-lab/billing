@@ -125,6 +125,30 @@ function workerTable(site: SummarySite): any {
   };
 }
 
+function dispatchTable(site: SummarySite): any {
+  return {
+    table: {
+      widths: ['*', 'auto', 'auto', 60],
+      headerRows: 1,
+      body: [
+        [
+          headCell('Worker'),
+          { text: 'Days', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: GREEN_DARK },
+          headCell('Notes'),
+          { text: 'Amount', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: GREEN_DARK },
+        ],
+        ...site.dispatchLines.map((l: any) => [
+          l.workerName,
+          { text: String(l.days), alignment: 'right', ...CELL },
+          { text: l.notes ?? '', color: '#555555', ...CELL },
+          { text: money(l.amount, site.project.currency), alignment: 'right', ...CELL },
+        ]),
+      ],
+    },
+    layout: gridLayout(),
+  };
+}
+
 function supportTable(site: SummarySite): any {
   return {
     table: {
@@ -199,7 +223,9 @@ function siteBlock(site: SummarySite): any {
     },
     { text: site.project.city, fontSize: 7.4, color: '#555555', margin: [0, 0, 0, 1] },
   ];
-  if (site.workers.length > 0) inner.push(workerTable(site));
+  // Dispatch sites replace the worker table with the dispatch days table.
+  if (site.dispatchLines.length > 0) inner.push(dispatchTable(site));
+  else if (site.workers.length > 0) inner.push(workerTable(site));
   // PH appears once, in the workers table's PH column (FT row) — no standalone line.
   if (site.missedCoverage !== null) {
     inner.push({ text: `Missed Coverage: ${site.missedCoverage}`, fontSize: 7.4, color: GREEN_DARK, margin: [0, 1.5, 0, 0] });

@@ -12,7 +12,8 @@ export type Env = {
 };
 
 export type Role = 'admin' | 'viewer';
-export type BillingType = 'monthly' | 'daily';
+/** Dispatch = on-request work, paid per day; a month may hold 30 days or none. */
+export type BillingType = 'monthly' | 'daily' | 'dispatch';
 export type Currency = 'EUR' | 'USD' | 'GBP';
 export type OtType = 'daily' | 'hourly';
 
@@ -102,6 +103,20 @@ export interface EntryBfRow {
   position: number;
 }
 
+/**
+ * One dispatch line on a Dispatch entry: a worker + a day count + a free-text
+ * note (e.g. a ticket number). Dispatch replaces the FT/BF sections — there is
+ * no main worker on a dispatch site.
+ */
+export interface DispatchLineRow {
+  id: string;
+  entry_id: string;
+  worker_name: string;
+  days: number;
+  notes: string;
+  position: number;
+}
+
 export interface ExtraSupportRow {
   /** §3 half-day support: 0 = half of the line rate; > 0 overrides. */
   half_day_rate_minor: number;
@@ -143,4 +158,5 @@ export interface EntryWithLines {
   bfs: EntryBfRow[];
   extraSupport: ExtraSupportRow[];
   otLines: OtLineRow[];
+  dispatchLines: DispatchLineRow[];
 }

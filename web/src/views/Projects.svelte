@@ -19,7 +19,7 @@
     name: '',
     address: '',
     country_code: 'GR',
-    billing_type: 'monthly' as 'monthly' | 'daily',
+    billing_type: 'monthly' as 'monthly' | 'daily' | 'dispatch',
     currency: 'EUR' as 'EUR' | 'USD' | 'GBP',
     rate: '',
     main_worker_id: '',
@@ -239,7 +239,7 @@
               <td>{p.name} {#if p.archived}<span class="chip">archived</span>{/if}</td>
               <td>{p.address || '—'}</td>
               <td><span class="chip">{p.country_code}</span></td>
-              <td>{p.billing_type === 'monthly' ? 'Monthly' : 'Daily'}</td>
+              <td>{p.billing_type === 'monthly' ? 'Monthly' : p.billing_type === 'daily' ? 'Daily' : 'Dispatch'}</td>
               <td class="num">{fmtMoney(p.rate_minor, p.currency)}</td>
               <td>{p.main || '—'}</td>
               <td>{p.bfs.length}</td>
@@ -324,9 +324,16 @@
             </select>
           </label>
           <label>Billing type
-            <select bind:value={form.billing_type}>
+            <select
+              bind:value={form.billing_type}
+              onchange={() => {
+                // §2.3 dispatch: no primary worker — clear any chosen main worker.
+                if (form.billing_type === 'dispatch') form.main_worker_id = '';
+              }}
+            >
               <option value="monthly">Monthly</option>
               <option value="daily">Daily</option>
+              <option value="dispatch">Dispatch (on request)</option>
             </select>
           </label>
           <label>Currency
@@ -334,24 +341,31 @@
               <option>EUR</option><option>USD</option><option>GBP</option>
             </select>
           </label>
-          <label>{form.billing_type === 'monthly' ? 'Monthly rate' : 'Daily rate'}
+          <label>{form.billing_type === 'monthly' ? 'Monthly rate' : form.billing_type === 'daily' ? 'Daily rate' : 'Daily rate (dispatch)'}
             <input class="num" inputmode="decimal" bind:value={form.rate} placeholder="0.00" />
           </label>
         </div>
-        <div class="row">
-          <label class="grow">Main worker
-            <select bind:value={form.main_worker_id}>
-              <option value="">— none —</option>
-              {#each mainOptions as w (w.id)}<option value={w.id}>{w.name}{w.city ? ` · ${w.city}` : ''} ({w.country_code})</option>{/each}
-            </select>
-          </label>
-        </div>
-        {#if form.main_worker_id}
-          <p class="empty">Main worker for new months: <strong>{mainName}</strong></p>
+        {#if form.billing_type === 'dispatch'}
+          <p class="empty">
+            Dispatch sites have no full-time worker — they are only linked to the workers below, and each month records the days each worker was
+            dispatched (with an optional ticket note).
+          </p>
+        {:else}
+          <div class="row">
+            <label class="grow">Main worker
+              <select bind:value={form.main_worker_id}>
+                <option value="">— none —</option>
+                {#each mainOptions as w (w.id)}<option value={w.id}>{w.name}{w.city ? ` · ${w.city}` : ''} ({w.country_code})</option>{/each}
+              </select>
+            </label>
+          </div>
+          {#if form.main_worker_id}
+            <p class="empty">Main worker for new months: <strong>{mainName}</strong></p>
+          {/if}
         {/if}
         {#if countryWorkers.length > 0}
           <fieldset class="bf-picker">
-            <legend>Backfill workers ({form.country_code})</legend>
+            <legend>{form.billing_type === 'dispatch' ? 'Linked workers' : 'Backfill workers'} ({form.country_code})</legend>
             {#each bfOptions as w (w.id)}
               <label class="check">
                 <input

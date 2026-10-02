@@ -13,7 +13,7 @@ import {
   otDefaultRateMinor,
   reconcileShares,
 } from './calc';
-import type { ExtraSupportRow, MonthlyEntryRow, OtLineRow } from '../types';
+import type { DispatchLineRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow } from '../types';
 
 function entry(over: Partial<MonthlyEntryRow> = {}): MonthlyEntryRow {
   return {
@@ -185,6 +185,32 @@ describe('clientBillingTotal', () => {
 
   it('has no penalty besides paying only for completed days', () => {
     expect(clientBillingTotal(entry({ missed_coverage: 20 }), [], [])).toBe(0);
+  });
+});
+
+describe('dispatch billing (no FT/BF day pool)', () => {
+  const line = (days: number): Pick<DispatchLineRow, 'days'> => ({ days });
+  const dEntry = entry({ billing_type: 'dispatch', ft_name: '', ft_days_worked: 0, public_holidays: 0 });
+
+  it('bills every dispatched day at the daily rate, plus extras and OT', () => {
+    const ot: Pick<OtLineRow, 'amount_minor'>[] = [{ amount_minor: 5_000 }];
+    // 12 dispatched days × €80 + €30 extra costs + €50 OT
+    expect(clientBillingTotal(entry({ billing_type: 'dispatch', rate_minor: 8_000, extra_costs_minor: 3_000 }), [], ot, [], [line(7), line(5)])).toBe(
+      12 * 8_000 + 3_000 + 5_000,
+    );
+  });
+
+  it('bills nothing when a dispatch month has no days', () => {
+    expect(clientBillingTotal(dEntry, [], [], [], [])).toBe(0);
+  });
+
+  it('dailyEquivalent passes the rate through for dispatch (paid per day)', () => {
+    expect(dailyEquivalent('dispatch', 8_000, 22)).toBe(8_000);
+  });
+
+  it('produces no FT/BF worker shares on a dispatch entry', () => {
+    const shares = computeWorkerShares(dEntry, []);
+    expect(shares).toEqual({ ft: 0, bfs: [], poolTotal: 0 });
   });
 });
 

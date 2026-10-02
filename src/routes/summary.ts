@@ -84,6 +84,17 @@ summaryRoutes.post('/preview', async (c) => {
           position: i,
         }));
       }
+      const dispatchList = Array.isArray(site.dispatch_lines) ? (site.dispatch_lines as Record<string, unknown>[]) : null;
+      if (dispatchList) {
+        row.dispatchLines = dispatchList.map((l, i) => ({
+          id: `live-${i}`,
+          entry_id: e.id,
+          worker_name: s(l.worker_name, ''),
+          days: n(l.days, 0),
+          notes: s(l.notes, ''),
+          position: i,
+        }));
+      }
       const esList = Array.isArray(site.extra_support) ? (site.extra_support as Record<string, unknown>[]) : null;
       if (esList) {
         row.extraSupport = esList.map((l, i) => ({

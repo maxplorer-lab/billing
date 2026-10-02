@@ -4,6 +4,7 @@
  */
 import type {
   ClientRow,
+  DispatchLineRow,
   EntryBfRow,
   EntryVersionRow,
   ExtraSupportRow,
@@ -40,6 +41,7 @@ export interface ProjectDetail {
 export interface EntryResponse {
   entry: MonthlyEntryRow;
   bfs: EntryBfRow[];
+  dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
   otLines: OtLineRow[];
   project: ProjectRow;
@@ -82,6 +84,7 @@ export type {
   WorkerRow,
   MonthlyEntryRow,
   EntryBfRow,
+  DispatchLineRow,
   ExtraSupportRow,
   OtLineRow,
   EntryVersionRow,

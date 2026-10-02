@@ -55,7 +55,7 @@ describe('buildClientSummary', () => {
     const ot: OtLineRow[] = [
       { id: 'o1', entry_id: 'e1', worker_name: 'Rado', ot_type: 'daily', quantity: 1, multiplier: 1.5, rate_minor: 10_000, amount_minor: 15_000, position: 0 },
     ];
-    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry({ extra_costs_minor: 5_000 }), bfs, extraSupport: support, otLines: ot }]);
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry({ extra_costs_minor: 5_000 }), bfs, extraSupport: support, otLines: ot, dispatchLines: [] }]);
     const site = s.sites[0];
     // FT + BF raw demands (200k + 40k) exceed the billed pool (200k) because
     // the BF covered leave days — shares scale proportionally to what the
@@ -71,7 +71,7 @@ describe('buildClientSummary', () => {
 
   it('shows Missed Coverage only when > 0 and hides empty extras', () => {
     const s = buildClientSummary(client(), '2026-09', [
-      { project: project(), entry: entry({ missed_coverage: 2, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [] },
+      { project: project(), entry: entry({ missed_coverage: 2, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [], dispatchLines: [] },
     ]);
     const site = s.sites[0];
     expect(site.missedCoverage).toBe(2);
@@ -84,12 +84,12 @@ describe('buildClientSummary', () => {
   it('hides Missed Coverage from the export unless the month opted in (default off)', () => {
     const s = buildClientSummary(client(), '2026-09', [
       // MC > 0 but the toggle is at its default (0) → hidden from the export.
-      { project: project(), entry: entry({ missed_coverage: 3 }), bfs: [], extraSupport: [], otLines: [] },
+      { project: project(), entry: entry({ missed_coverage: 3 }), bfs: [], extraSupport: [], otLines: [], dispatchLines: [] },
     ]);
     expect(s.sites[0].missedCoverage).toBeNull();
     // Ticking "show on export" reveals it — billing math is untouched either way.
     const shown = buildClientSummary(client(), '2026-09', [
-      { project: project(), entry: entry({ missed_coverage: 3, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [] },
+      { project: project(), entry: entry({ missed_coverage: 3, show_missed_coverage: 1 }), bfs: [], extraSupport: [], otLines: [], dispatchLines: [] },
     ]);
     expect(shown.sites[0].missedCoverage).toBe(3);
   });
@@ -99,7 +99,7 @@ describe('buildClientSummary', () => {
       { id: 'b1', entry_id: 'e1', name: '', days_worked: 3, half_day_rate_minor: 0, position: 0 },
       { id: 'b2', entry_id: 'e1', name: 'Zaka', days_worked: 2, half_day_rate_minor: 0, position: 1 },
     ];
-    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [] }]);
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [], dispatchLines: [] }]);
     expect(s.sites[0].workers.map((w) => w.name)).toEqual(['Ana', 'Zaka']);
     expect(JSON.stringify(s)).not.toContain('dailyEquivalent');
     expect(JSON.stringify(s)).not.toContain('daily_equivalent');
@@ -107,7 +107,7 @@ describe('buildClientSummary', () => {
 
   it("keeps the entry's own rate snapshot, not the project's current one", () => {
     const p = project({ rate_minor: 999_000 }); // project was re-rated after the month was saved
-    const s = buildClientSummary(client(), '2026-09', [{ project: p, entry: entry(), bfs: [], extraSupport: [], otLines: [] }]);
+    const s = buildClientSummary(client(), '2026-09', [{ project: p, entry: entry(), bfs: [], extraSupport: [], otLines: [], dispatchLines: [] }]);
     expect(s.sites[0].rateMinor).toBe(200_000);
   });
 
@@ -116,7 +116,7 @@ describe('buildClientSummary', () => {
       { id: 's1', entry_id: 'e1', worker_name: 'Zaka', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 0, position: 0 },
       { id: 's2', entry_id: 'e1', worker_name: 'Rado', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 7_000, position: 1 },
     ];
-    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs: [], extraSupport: support, otLines: [] }]);
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs: [], extraSupport: support, otLines: [], dispatchLines: [] }]);
     expect(s.sites[0].extraSupport[0].amount).toBe(15_000); // default: half of 10_000
     expect(s.sites[0].extraSupport[1].amount).toBe(17_000); // override
   });
@@ -125,7 +125,7 @@ describe('buildClientSummary', () => {
 describe('summaryToCsv', () => {
   it('flattens workers, extras and OT, ends with one Grand Total row', () => {
     const bfs: EntryBfRow[] = [{ id: 'b1', entry_id: 'e1', name: 'Rado', days_worked: 4, half_day_rate_minor: 0, position: 0 }];
-    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [] }]);
+    const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs, extraSupport: [], otLines: [], dispatchLines: [] }]);
     const csv = summaryToCsv(s);
     const lines = csv.split('\r\n');
     expect(lines[0]).toContain('Client,Month,Site');

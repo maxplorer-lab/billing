@@ -20,8 +20,8 @@ cd web && npm install            # SPA deps
 npm run web:build                # web/build/ must exist before wrangler dev
 npm run db:migrate:local         # apply migrations/ to the local D1
 npm run dev                      # wrangler dev on :8787
-npm run verify                   # tsc + vitest (64) + svelte-check — before EVERY commit
-node scripts/smoke.mjs           # 41-check end-to-end API suite vs a running dev server
+npm run verify                   # tsc + vitest (69) + svelte-check — before EVERY commit
+node scripts/smoke.mjs           # 51-check end-to-end API suite vs a running dev server
 ```
 
 Local secrets live in `.dev.vars` (`JWT_SECRET`, gitignored; see
@@ -70,6 +70,16 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    inputs are `type="text" inputmode="decimal|numeric"` — manual typing only,
    no spinners, no wheel stepping. OT quantities take fractions the same way:
    `0.5` h is half the hourly rate.
+7b. **Dispatch sites (§2.3, §3) are a third billing type.** An entry with
+   `billing_type = 'dispatch'` has **no main worker** — `ensureEntry` stores an
+   empty `ft_name` and the read paths must **never** heal it from an assignment
+   — and no FT/Leave/BF/Missed Coverage fields. The month is a `dispatch_lines`
+   list: **worker + days + a free-text note** (e.g. a ticket number). An empty
+   worker name blocks Save/Export exactly like an empty BF name
+   (`normalizeEntryPayload`). Billing is `Σ days × the project's daily
+   rate` (Extra Support days fold in at the same rate) `+ Extra Costs + OT`.
+   Worker names are snapshotted, so a pool rename rewrites `dispatch_lines` and
+   every version snapshot too.
 8. **Rounding (§5.4):** FT + BF day-based amounts (incl. half-day portions)
    are reconciled by **largest-remainder** so shares sum exactly to the site
    total — no phantom cents. OT and Extra Support round **independently** and
@@ -184,6 +194,16 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
   browser may also cache a stale `index.html`; hard-reload.
 - **Native `<select>` options can't be clicked via the preview bridge** — set
   `value` + dispatch `change` when smoke-driving the UI.
+- **D1 cannot widen a `CHECK` constraint in place, and its migrations run in a
+  single transaction** — `PRAGMA foreign_keys = OFF` is a no-op and
+  `defer_foreign_keys` does not stop `ON DELETE CASCADE` from firing. Migration
+  `0008_dispatch.sql` widened `billing_type` to include `'dispatch'` with the
+  **Detach → Rebuild → Reattach** recipe: demote a CASCADE child's FK to NO
+  ACTION by rebuilding it, rebuild the parent, reattach the child, then
+  `PRAGMA foreign_key_check; PRAGMA defer_foreign_keys = OFF;` immediately
+  before the implicit COMMIT (the DROP+RENAME leaves SQLite's deferred-FK
+  counter non-zero). Copy the pattern for any future CHECK change; never just
+  `PRAGMA foreign_keys = OFF`.
 - **D1 has no cascading deletes for entry/line tables** (only
   `project_workers`/`workers` cascade in migration 0002): route code deletes
   children explicitly before parents — keep that order in any new delete path
@@ -195,8 +215,9 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
   system-wide by design, so `PUT /api/workers/:id` calls
   `renameWorkerEverywhere()` (`src/db/queries.ts`) whenever the name actually
   changes — one batch rewriting the pool row plus `monthly_entries.ft_name`,
-  `entry_bfs.name`, `extra_support_lines.worker_name` and
-  `ot_lines.worker_name` for **every** month (archived included), then the JSON
+  `entry_bfs.name`, `dispatch_lines.worker_name`,
+  `extra_support_lines.worker_name` and `ot_lines.worker_name` for **every**
+  month (archived included), then the JSON
   of every `entry_versions.snapshot` that contains the old
   name, rewritten via `renameInSnapshot()` (`src/lib/rename.ts`). Never rename
   a worker with a bare `UPDATE workers SET name` — past months, exports and
@@ -236,7 +257,7 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 | Path | Role |
 | --- | --- |
 | `src/routes/entries.ts` | GET (ensure + defaults + frozen flag), PUT (validate → 409 conflict → §7.7 save: overwrite or new version), versions, archive |
-| `src/lib/calc.ts` | **all** formulas: daily equivalent, client billing, worker billable, largest-remainder reconciliation, half-day rates, OT/Extra-Support rounding |
+| `src/lib/calc.ts` | **all** formulas: daily equivalent, client billing (monthly / daily / dispatch), worker billable, largest-remainder reconciliation, half-day rates, OT/Extra-Support rounding |
 | `src/lib/summary.ts` + `src/lib/csv.ts` | the client-facing summary + flat CSV — the only client-facing number sources |
 | `src/lib/window.ts` | editable window (current + previous 2 months, UTC) |
 | `src/lib/countries.ts` | full ISO 3166-1 list for the country dropdowns |

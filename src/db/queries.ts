@@ -3,7 +3,9 @@
  * convention). Routes never inline SQL so the schema surface stays greppable.
  */
 import type {
+  BillingType,
   ClientRow,
+  DispatchLineRow,
   EntryBfRow,
   EntryVersionRow,
   Env,
@@ -124,7 +126,7 @@ export interface ProjectInput {
   address: string;
   city: string;
   country_code: string;
-  billing_type: 'monthly' | 'daily';
+  billing_type: BillingType;
   currency: 'EUR' | 'USD' | 'GBP';
   rate_minor: number;
 }
@@ -221,7 +223,7 @@ export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName:
   if (!worker) throw new Error('Worker not found');
   const from = worker.name;
   const to = newName.trim();
-  const empty: RenameCounts = { entries: 0, bfs: 0, support: 0, ot: 0, versions: 0 };
+  const empty: RenameCounts = { entries: 0, bfs: 0, dispatch: 0, support: 0, ot: 0, versions: 0 };
   if (to === '' || from === to) return empty;
 
   // Count first: the counts are what the dashboard reports back, and this is the
@@ -230,18 +232,27 @@ export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName:
     .prepare(
       `SELECT (SELECT COUNT(*) FROM monthly_entries WHERE ft_name = ?) AS entries,
               (SELECT COUNT(*) FROM entry_bfs WHERE name = ?) AS bfs,
+              (SELECT COUNT(*) FROM dispatch_lines WHERE worker_name = ?) AS dispatch,
               (SELECT COUNT(*) FROM extra_support_lines WHERE worker_name = ?) AS support,
               (SELECT COUNT(*) FROM ot_lines WHERE worker_name = ?) AS ot`,
     )
-    .bind(from, from, from, from)
+    .bind(from, from, from, from, from)
     .first<Omit<RenameCounts, 'versions'>>();
-  const counts: RenameCounts = { entries: counted?.entries ?? 0, bfs: counted?.bfs ?? 0, support: counted?.support ?? 0, ot: counted?.ot ?? 0, versions: 0 };
+  const counts: RenameCounts = {
+    entries: counted?.entries ?? 0,
+    bfs: counted?.bfs ?? 0,
+    dispatch: counted?.dispatch ?? 0,
+    support: counted?.support ?? 0,
+    ot: counted?.ot ?? 0,
+    versions: 0,
+  };
 
   // One batch, so the pool row and its copies can never drift apart.
   await db.batch([
     db.prepare('UPDATE workers SET name = ? WHERE id = ?').bind(to, id),
     db.prepare('UPDATE monthly_entries SET ft_name = ? WHERE ft_name = ?').bind(to, from),
     db.prepare('UPDATE entry_bfs SET name = ? WHERE name = ?').bind(to, from),
+    db.prepare('UPDATE dispatch_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
     db.prepare('UPDATE extra_support_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
     db.prepare('UPDATE ot_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
   ]);
@@ -357,7 +368,7 @@ export async function listProjectMonths(db: Env['DB'], projectId: string): Promi
 export async function applyProjectToPastMonths(
   db: Env['DB'],
   projectId: string,
-  changes: { rateMinor?: number; billingType?: 'monthly' | 'daily'; ftName?: string },
+  changes: { rateMinor?: number; billingType?: BillingType; ftName?: string },
   months?: string[],
 ): Promise<number> {
   const sets: string[] = [];
@@ -456,17 +467,24 @@ export async function listEntryMonthsForClient(db: Env['DB'], clientId: string):
 
 export interface BfsWithIds {
   bfs: EntryBfRow[];
+  dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
   otLines: OtLineRow[];
 }
 
 export async function getLines(db: Env['DB'], entryId: string): Promise<BfsWithIds> {
-  const [bfs, extraSupport, otLines] = await Promise.all([
+  const [bfs, dispatchLines, extraSupport, otLines] = await Promise.all([
     db.prepare('SELECT * FROM entry_bfs WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<EntryBfRow>(),
+    db.prepare('SELECT * FROM dispatch_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<DispatchLineRow>(),
     db.prepare('SELECT * FROM extra_support_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<ExtraSupportRow>(),
     db.prepare('SELECT * FROM ot_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<OtLineRow>(),
   ]);
-  return { bfs: bfs.results ?? [], extraSupport: extraSupport.results ?? [], otLines: otLines.results ?? [] };
+  return {
+    bfs: bfs.results ?? [],
+    dispatchLines: dispatchLines.results ?? [],
+    extraSupport: extraSupport.results ?? [],
+    otLines: otLines.results ?? [],
+  };
 }
 
 /**
@@ -487,7 +505,9 @@ export async function ensureEntry(
   // A month saved with a real FT name is a snapshot (§2.4) and is never
   // touched by later assignment changes.
   if (existing) {
-    if (existing.ft_name === '') {
+    // A dispatch site has no full-time worker by design — never heal its empty
+    // ft_name from a (stale) main-worker assignment.
+    if (existing.ft_name === '' && project.billing_type !== 'dispatch') {
       const names = await getProjectWorkerNames(db, project.id);
       if (names.main) {
         await db.prepare('UPDATE monthly_entries SET ft_name = ? WHERE id = ?').bind(names.main, existing.id).run();
@@ -513,7 +533,8 @@ export async function ensureEntry(
     missed_coverage: 0,
     ft_days_worked: 0,
     ft_leave: 0,
-    ft_name: names.main,
+    // §2.3 dispatch: no full-time worker — the FT snapshot is always empty.
+    ft_name: project.billing_type === 'dispatch' ? '' : names.main,
     ft_half_day_rate_minor: 0,
     show_missed_coverage: 0, // §3: hidden from exports by default
     billing_type: project.billing_type, // snapshot — never follows project edits
@@ -601,6 +622,7 @@ export async function saveEntry(
   );
 
   stmts.push(db.prepare('DELETE FROM entry_bfs WHERE entry_id = ?').bind(existing.id));
+  stmts.push(db.prepare('DELETE FROM dispatch_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM extra_support_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM ot_lines WHERE entry_id = ?').bind(existing.id));
 
@@ -608,6 +630,12 @@ export async function saveEntry(
     stmts.push(
       db.prepare('INSERT INTO entry_bfs (id, entry_id, name, days_worked, half_day_rate_minor, position) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(newId(), existing.id, b.name, b.days_worked, b.half_day_rate_minor, i),
+    );
+  });
+  payload.dispatch_lines.forEach((l, i) => {
+    stmts.push(
+      db.prepare('INSERT INTO dispatch_lines (id, entry_id, worker_name, days, notes, position) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(newId(), existing.id, l.worker_name, l.days, l.notes, i),
     );
   });
   payload.extra_support.forEach((l, i) => {
@@ -710,6 +738,7 @@ export async function loadClientMonthRows(
     project: ProjectRow;
     entry: MonthlyEntryRow;
     bfs: EntryBfRow[];
+    dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
     otLines: OtLineRow[];
   }[]
@@ -719,6 +748,7 @@ export async function loadClientMonthRows(
     project: ProjectRow;
     entry: MonthlyEntryRow;
     bfs: EntryBfRow[];
+    dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
     otLines: OtLineRow[];
   }[] = [];
@@ -729,7 +759,7 @@ export async function loadClientMonthRows(
     // summary, PDF and CSV all read. Entries saved before main-worker
     // assignment existed carry an empty ft_name; without this, exports show
     // the BFs but no Main Worker.
-    if (entry.ft_name === '') {
+    if (entry.ft_name === '' && project.billing_type !== 'dispatch') {
       const names = await getProjectWorkerNames(db, project.id);
       if (names.main && names.main !== entry.ft_name) {
         await db.prepare('UPDATE monthly_entries SET ft_name = ? WHERE id = ?').bind(names.main, entry.id).run();

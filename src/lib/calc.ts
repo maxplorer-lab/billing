@@ -9,19 +9,19 @@
  * total — no phantom cents. Overtime and Extra Support lines round
  * independently and are added on top, never part of the reconciliation.
  */
-import type { BillingType, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, OtType } from '../types';
+import type { BillingType, DispatchLineRow, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, OtType } from '../types';
 
 export function round(n: number): number {
   return Math.round(n);
 }
 
-/** §5.1 Daily Equivalent (internal only). */
+/** §5.1 Daily Equivalent (internal only). Dispatch is paid per day, so it is the rate. */
 export function dailyEquivalent(
   billingType: BillingType,
   rateMinor: number,
   workDays: number,
 ): number {
-  if (billingType === 'daily') return rateMinor;
+  if (billingType !== 'monthly') return rateMinor;
   if (workDays <= 0) return 0;
   return round(rateMinor / workDays);
 }
@@ -82,9 +82,18 @@ export function clientBillingTotal(
   extraSupport: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[],
   otLines: Pick<OtLineRow, 'amount_minor'>[],
   bfs: Pick<EntryBfRow, 'days_worked'>[] = [],
+  dispatchLines: Pick<DispatchLineRow, 'days'>[] = [],
 ): number {
   const support = extraSupport.reduce((s, l) => s + l.days * l.rate_minor, 0);
   const ot = otLines.reduce((s, l) => s + l.amount_minor, 0);
+  if (entry.billing_type === 'dispatch') {
+    // §5.2 dispatch: every dispatched day is billed at the site's daily rate.
+    // With no full-time contract there is no FT/BF day pool, and Extra Support
+    // days (if used) fold in at the same daily rate — exactly like Daily.
+    const dispatchDays = dispatchLines.reduce((s, l) => s + l.days, 0);
+    const supportDays = extraSupport.reduce((s, l) => s + l.days, 0);
+    return (dispatchDays + supportDays) * entry.rate_minor + entry.extra_costs_minor + ot;
+  }
   if (entry.billing_type === 'daily') {
     const bfDays = bfs.reduce((s, b) => s + b.days_worked, 0);
     const worked = entry.ft_days_worked + bfDays + extraSupport.reduce((s, l) => s + l.days, 0);
@@ -194,6 +203,12 @@ export function computeWorkerShares(
 ): WorkerShares {
   const rate = entry.rate_minor;
   const ft = splitHalf(entry.ft_days_worked);
+
+  // Dispatch has no full-time / backfill day pool — every dispatched day bills
+  // at the daily rate through clientBillingTotal, so worker shares are empty.
+  if (entry.billing_type === 'dispatch') {
+    return { ft: 0, bfs: bfs.map(() => 0), poolTotal: 0 };
+  }
 
   const ftHalfRate =
     entry.ft_half_day_rate_minor > 0 ? entry.ft_half_day_rate_minor : defaultHalfDayRate(entry.billing_type === 'daily' ? rate : rate / Math.max(1, entry.work_days));

@@ -20,6 +20,8 @@ export interface EntryPayload {
   extra_costs_minor: number;
   notes: string;
   bfs: { name: string; days_worked: number; half_day_rate_minor: number }[];
+  /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
+  dispatch_lines: { worker_name: string; days: number; notes: string }[];
   extra_support: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
   ot_lines: {
     worker_name: string;
@@ -67,6 +69,7 @@ export class ValidationError extends Error {
 /**
  * Normalise + validate a payload. Throws ValidationError on:
  *  - any BF line with an empty name (the blocking rule)
+ *  - any dispatch line with an empty worker name (same blocking rule)
  *  - FT Leave/PH/Days exceeding Work Days is tolerated (user's call), but
  *    negative values are clamped to 0.
  * Missed Coverage is clamped ≥ 0 here too (decision 6).
@@ -74,6 +77,7 @@ export class ValidationError extends Error {
 export function normalizeEntryPayload(raw: unknown): EntryPayload {
   const r = (raw ?? {}) as Record<string, unknown>;
   const bfs = Array.isArray(r.bfs) ? (r.bfs as Record<string, unknown>[]) : [];
+  const dispatch = Array.isArray(r.dispatch_lines) ? (r.dispatch_lines as Record<string, unknown>[]) : [];
   const support = Array.isArray(r.extra_support) ? (r.extra_support as Record<string, unknown>[]) : [];
   const ot = Array.isArray(r.ot_lines) ? (r.ot_lines as Record<string, unknown>[]) : [];
 
@@ -92,6 +96,11 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
       name: cleanName(b.name),
       days_worked: toHalf(b.days_worked),
       half_day_rate_minor: toInt(b.half_day_rate_minor),
+    })),
+    dispatch_lines: dispatch.map((l) => ({
+      worker_name: cleanName(l.worker_name),
+      days: toHalf(l.days),
+      notes: typeof l.notes === 'string' ? l.notes.trim() : '',
     })),
     extra_support: support.map((l) => ({
       worker_name: cleanName(l.worker_name),
@@ -112,6 +121,10 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
   const empty = payload.bfs.some((b) => b.name === '');
   if (empty) {
     throw new ValidationError('Every Backfill line needs a name before saving. Complete or remove the highlighted lines.');
+  }
+  const emptyDispatch = payload.dispatch_lines.some((l) => l.worker_name === '');
+  if (emptyDispatch) {
+    throw new ValidationError('Every dispatch line needs a worker before saving. Complete or remove the highlighted lines.');
   }
   return payload;
 }

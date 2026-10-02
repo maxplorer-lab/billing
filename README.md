@@ -12,8 +12,14 @@ client-facing **PDF and CSV exports** — all on the Cloudflare Workers free tie
 ## Features
 
 - **Clients → Sites** — plain-name clients, sites with address, **country
-  code**, billing type (Monthly/Daily), currency (EUR/USD/GBP), rate, plus
-  the site's **main worker** and backfill (BF) team.
+  code**, billing type (Monthly/Daily/Dispatch), currency (EUR/USD/GBP), rate,
+  plus the site's **main worker** and backfill (BF) team.
+- **Dispatch sites (on request)** — a third billing type for sites worked only
+  when the client asks and paid per day. There is **no main/FT worker** — the
+  site is only linked to workers, and each month is a list of **worker + days +
+  optional note** lines (e.g. ticket numbers). Unlike fixed Daily, a month may
+  hold 30 days or none over three months; billing is Σ days × the daily rate,
+  with the other sections (Extra Support, OT, Extra Costs, Notes) unchanged.
 - **Workers pool** — onboarded staff with a 2-letter country code each; the
   site's pickers list only workers from the site's own country. Retire a
   worker instead of deleting once they're assigned anywhere — the register is
@@ -123,7 +129,7 @@ node scripts/smoke.mjs
 Verification gate before committing:
 
 ```powershell
-npm run verify      # tsc --noEmit + vitest (64 tests) + svelte-check
+npm run verify      # tsc --noEmit + vitest (69 tests) + svelte-check
 ```
 
 ## Deploy (production)
@@ -152,7 +158,8 @@ migrations/               append-only schema: 0001 (users, clients, projects,
                           assignments, site country codes), 0003 (worker
                           fields), 0004 (settings), 0005 (half-day rates),
                           0006 (missed-coverage export toggle),
-                          0007 (per-line OT rate)
+                          0007 (per-line OT rate),
+                          0008 (Dispatch billing type + dispatch_lines)
 src/index.ts              Hono mount, auth middleware, /ws proxy to the DO
 src/routes/               auth, users, clients, workers, projects, entries,
                           summary, archives
@@ -166,7 +173,7 @@ web/src/views/            Login, Setup, Clients, Projects, Users, Dashboard,
 web/src/pdf/              buildClientPdf.ts — the pdfmake export engine
 web/src/print.css         print fallback styling
 web/src/app.css           brand palette vars + base styling
-scripts/smoke.mjs         41-check end-to-end API smoke suite
+scripts/smoke.mjs         51-check end-to-end API smoke suite
 scripts/dev.ps1           one-command local server (npm run serve)
 scripts/dev.cmd           double-clickable wrapper for dev.ps1
 ```
@@ -179,6 +186,7 @@ scripts/dev.cmd           double-clickable wrapper for dev.ps1
 | Auto-calc | Monthly sites: FT Days Worked + Missed Coverage **always recompute** on every upstream change, overriding earlier manual edits (an override holds until the next upstream change). Daily sites: suggestions only. Auto cells blue > 0; Missed Coverage red > 0. |
 | Leave → BF | Exactly **one** automation line, ever. Its days re-sync to Leave on **every** Leave edit (over manual edits); deleting it lets the next Leave edit recreate it. |
 | Rate changes | An entry snapshots billing type + rate when first created; later project edits touch only future months (spec §2.2) unless **Apply backwards** is used, which opens a month picker listing the site's saved months (all ticked by default) and pushes the change into only those ticked — ticking nothing applies nothing. |
+| Dispatch | A third billing type for on-request work paid daily: **no main/FT worker**, a per-site worker link list, and a month of **worker + days + note** lines (an empty worker name blocks save/export, like a BF line). Billing = Σ days × the daily rate (+ Extra Support days at the same rate) + Extra Costs + OT; a month may hold 30 days or none. |
 | OT rate | Every OT line carries its own per-unit rate (per day for Daily, per hour for Hourly); empty = the site default, shown as the box's placeholder — the site's monthly rate for Daily, an eighth of it for Hourly. Amount = rate × quantity × multiplier, and an Hourly line over 4 h bills one full day (8 rates). Quantity takes fractions — `0.5 h` prices at half the hourly rate, on new and saved lines alike. A user-typed amount still wins. |
 | Workers list | Retired workers are hidden unless "Show retired (n)" is ticked, and are never offered in assignment pickers — an existing assignment is still shown so a site editor can never silently drop one. Sortable by any column, searchable by name/city/country/source. |
 | Renaming a worker | **System-wide, including previous months**: the pool row, every saved month's FT/BF/Extra Support/OT names and every saved version snapshot are rewritten together, and the register reports what moved (`12 months, 3 BF lines, 1 Extra Support line, 2 OT lines, 9 versions`). Exact-name matching only — `Ana` never rewrites `Anabel`; site assignments follow by id. |

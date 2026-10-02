@@ -16,6 +16,23 @@
   </header>
 
   <div class="site-body">
+    {#if site.dispatchLines.length > 0}
+      <table>
+        <thead>
+          <tr><th>Worker</th><th class="num">Days</th><th>Notes</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+          {#each site.dispatchLines as l}
+            <tr>
+              <td>{l.workerName}</td>
+              <td class="num">{l.days}</td>
+              <td class="dispatch-notes">{l.notes ?? ''}</td>
+              <td class="num">{fmtMoney(l.amount, currency)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else if site.billingType !== 'Dispatch'}
     <table>
       <thead>
         <tr>
@@ -39,6 +56,7 @@
         {/if}
       </tbody>
     </table>
+    {/if}
 
     {#if site.missedCoverage !== null}
       <p class="line-item mc">Missed Coverage: <b>{site.missedCoverage}</b></p>
@@ -166,6 +184,10 @@
   }
   .mc {
     color: var(--danger);
+  }
+  .dispatch-notes {
+    color: var(--ink-soft);
+    font-style: italic;
   }
   .costs {
     color: var(--danger);

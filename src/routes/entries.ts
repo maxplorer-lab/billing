@@ -54,6 +54,7 @@ entryRoutes.get('/', async (c) => {
     const res: EntryResponse = {
       entry: withLines.entry,
       bfs: withLines.bfs,
+      dispatchLines: withLines.dispatchLines,
       extraSupport: withLines.extraSupport,
       otLines: withLines.otLines,
       project,

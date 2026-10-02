@@ -67,6 +67,8 @@
   let currency = $derived(res?.project.currency ?? 'EUR');
   let emptyBfIdx = $derived(form ? bfs.findIndex((b) => b.name.trim() === '') : -1);
   let hasEmptyBf = $derived(emptyBfIdx !== -1);
+  let emptyDispatchIdx = $derived(form ? form.dispatchLines.findIndex((l) => l.workerName.trim() === '') : -1);
+  let hasEmptyDispatch = $derived(emptyDispatchIdx !== -1);
   let mcSuggestion = $derived(form ? missedCoverageSuggestion({ ...form, bfs }) : 0);
   let ftdSuggestion = $derived(form ? ftDaysSuggestion(form) : 0);
   let version = $derived(res?.entry.current_version ?? 0);
@@ -80,8 +82,13 @@
       : [],
   );
   // Daily-billed sites are not full-time contracts: FT Days / Missed Coverage
-  // keep suggestions but never auto-apply.
+  // keep suggestions but never auto-apply. Dispatch has no FT at all.
   let dailyProject = $derived(res?.entry.billing_type === 'daily');
+  let dispatch = $derived(res?.entry.billing_type === 'dispatch');
+  let simpleProject = $derived(dailyProject || dispatch);
+  let billingLabel = $derived(
+    res?.entry.billing_type === 'monthly' ? 'Monthly' : res?.entry.billing_type === 'daily' ? 'Daily' : 'Dispatch',
+  );
 
   // ── Auto-calculated cells (always-on) ───────────────────────────────────
   // Every upstream change (Work Days, PH, Leave, BF days, FT Days) recomputes
@@ -110,7 +117,7 @@
   // Daily-billed sites are not full-time contracts — suggestions only there.
   $effect(() => {
     const f = form;
-    if (!f || !editable || dailyProject) return;
+    if (!f || !editable || simpleProject) return;
     const wd = parseInt(f.workDays, 10) || 0;
     const ph = parseInt(f.publicHolidays, 10) || 0;
     const leave = parseInt(f.ftLeave, 10) || 0;
@@ -127,7 +134,7 @@
   // depends on FT Days Worked so the chain re-applies after every change.
   $effect(() => {
     const f = form;
-    if (!f || !editable || dailyProject) return;
+    if (!f || !editable || simpleProject) return;
     const wd = parseInt(f.workDays, 10) || 0;
     const ph = parseInt(f.publicHolidays, 10) || 0;
     const ftDays = toHalfNum(f.ftDaysWorked);
@@ -157,6 +164,7 @@
         form.notes,
       ],
       b: bfs.map((b) => [b.name, b.daysWorked, b.halfRate]),
+      d: form.dispatchLines.map((l) => [l.workerName, l.days, l.notes]),
       s: form.extraSupport.map((l) => [l.workerName, l.days, l.rate, l.halfRate]),
       o: form.otLines.map((l) => [l.workerName, l.otType, l.quantity, l.multiplier, l.rate, l.amount]),
     });
@@ -194,7 +202,9 @@
         form.workDays = d.workDays ?? '';
         form.ftDaysWorked = d.ftDaysWorked ?? '';
         form.ftName = d.ftName ?? '';
-        form.missedCoverage = showDays(missedCoverageSuggestion({ ...form, bfs }));
+        if (r.entry.billing_type !== 'dispatch') {
+          form.missedCoverage = showDays(missedCoverageSuggestion({ ...form, bfs }));
+        }
       }
       savedSig = signature();
       presence.join(`entry:${pid}:${m}`, $me?.username ?? '?');
@@ -232,7 +242,7 @@
   // Leave → BF automation (§4): the automation BF line's days ALWAYS re-sync
   // to the current Leave value on every Leave edit — even over a manual edit.
   function onLeaveInput() {
-    if (!form) return;
+    if (!form || dispatch) return;
     const v = parseInt(form.ftLeave, 10) || 0;
     if (v > 0 && bfs.length === 0) {
       bfs.push({ name: '', daysWorked: String(v), halfRate: '', other: false });
@@ -260,6 +270,18 @@
       rate: dailyEq > 0 ? (dailyEq / 100).toFixed(2) : '',
       halfRate: '',
     });
+  }
+
+  function selectDispatchWorker(l: { workerName: string; other: boolean }) {
+    if (l.workerName === '__other__') {
+      l.other = true;
+      l.workerName = '';
+    }
+  }
+
+  function addDispatch() {
+    if (!form) return;
+    form.dispatchLines.push({ workerName: '', other: false, days: '', notes: '' });
   }
 
   function addOt() {
@@ -314,6 +336,11 @@
         days_worked: toHalfNum(b.daysWorked),
         half_day_rate_minor: parseMoneyInput(b.halfRate),
       })),
+      dispatch_lines: form.dispatchLines.map((l) => ({
+        worker_name: l.workerName.trim(),
+        days: toHalfNum(l.days),
+        notes: l.notes,
+      })),
       extra_support: form.extraSupport.map((l) => ({
         worker_name: l.workerName.trim(),
         days: toHalfNum(l.days),
@@ -361,7 +388,7 @@
    */
   function onSaveButton() {
     if (!form || !res) return;
-    if (hasEmptyBf) return;
+    if (hasEmptyBf || hasEmptyDispatch) return;
     if (res.entry.current_version === 0) {
       void save(false, 'new');
       return;
@@ -481,6 +508,12 @@
           const wd = parseInt(form.workDays, 10) || 0;
           const rate = res?.entry.rate_minor ?? 0;
           const costs = parseMoneyInput(form.extraCosts);
+          if (res?.entry.billing_type === 'dispatch') {
+            // Every dispatched day bills at the site's daily rate.
+            const dispatchDays = form.dispatchLines.reduce((s, l) => s + toHalfNum(l.days), 0);
+            const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days), 0);
+            return (dispatchDays + supportDays) * rate + costs + otTotal;
+          }
           if (res?.entry.billing_type === 'daily') {
             // Daily contracts bill the days actually worked (FT + BF + support).
             const bfDays = bfs.reduce((s, b) => s + toHalfNum(b.daysWorked), 0);
@@ -514,6 +547,11 @@
         name: b.name.trim(),
         days_worked: toHalfNum(b.daysWorked),
         half_day_rate_minor: parseMoneyInput(b.halfRate),
+      })),
+      dispatch_lines: form.dispatchLines.map((l) => ({
+        worker_name: l.workerName.trim(),
+        days: toHalfNum(l.days),
+        notes: l.notes,
       })),
       extra_support: form.extraSupport.map((l) => ({
         worker_name: l.workerName.trim(),
@@ -595,39 +633,71 @@
     </div>
 
     <div class="row meta-row">
-      <span class="chip">{res.entry.billing_type === 'monthly' ? 'Monthly billing' : 'Daily billing'}</span>
+      <span class="chip">{billingLabel} billing</span>
       <span class="chip">{fmtMoney(res.entry.rate_minor, currency)} / {res.entry.billing_type === 'monthly' ? 'month' : 'day'}</span>
       <span class="chip" title="Internal only — never shown on exports">Daily equivalent {fmtMoney(dailyEq, currency)}</span>
       <span class="chip month-chip">{monthShort(month)}: {parseInt(form.workDays, 10) || 0} Work Days</span>
     </div>
 
-    <table class="workers-preview">
-      <thead>
-        <tr><th>Worker</th><th>Role</th><th class="num">Days</th><th class="num">Leave</th><th class="num">PH</th><th class="num">Billable</th></tr>
-      </thead>
-      <tbody>
-        {#each workerLines as w (w.name + w.role)}
+    {#if dispatch}
+      <table class="workers-preview">
+        <thead>
+          <tr><th>Worker</th><th class="num">Days</th><th>Notes</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+          {#each form.dispatchLines as l (l)}
+            {#if l.workerName.trim() !== ''}
+              <tr>
+                <td>{l.workerName}</td>
+                <td class="num">{toHalfNum(l.days)}</td>
+                <td class="notes-cell">{l.notes}</td>
+                <td class="num">{fmtMoney(Math.round(toHalfNum(l.days) * res.entry.rate_minor), currency)}</td>
+              </tr>
+            {/if}
+          {/each}
+          {#if form.dispatchLines.filter((l) => l.workerName.trim() !== '').length === 0}
+            <tr><td colspan="4" class="empty">No dispatch days recorded for this month.</td></tr>
+          {/if}
+        </tbody>
+        <tfoot>
           <tr>
-            <td>{w.name}</td>
-            <td>{w.role}</td>
-            <td class="num">{w.days}</td>
-            <td class="num">{w.role === 'FT' ? w.leave : ''}</td>
-            <td class="num">{w.role === 'FT' ? w.ph : ''}</td>
-            <td class="num">{fmtMoney(w.billable, currency)}</td>
+            <td colspan="3">Running total (incl. support, OT, extra costs)</td>
+            <td class="num"><b>{fmtMoney(runningTotal, currency)}</b></td>
           </tr>
-        {/each}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td colspan="5">Running total (incl. support, OT, extra costs)</td>
-          <td class="num"><b>{fmtMoney(runningTotal, currency)}</b></td>
-        </tr>
-      </tfoot>
-    </table>
+        </tfoot>
+      </table>
+    {:else}
+      <table class="workers-preview">
+        <thead>
+          <tr><th>Worker</th><th>Role</th><th class="num">Days</th><th class="num">Leave</th><th class="num">PH</th><th class="num">Billable</th></tr>
+        </thead>
+        <tbody>
+          {#each workerLines as w (w.name + w.role)}
+            <tr>
+              <td>{w.name}</td>
+              <td>{w.role}</td>
+              <td class="num">{w.days}</td>
+              <td class="num">{w.role === 'FT' ? w.leave : ''}</td>
+              <td class="num">{w.role === 'FT' ? w.ph : ''}</td>
+              <td class="num">{fmtMoney(w.billable, currency)}</td>
+            </tr>
+          {/each}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="5">Running total (incl. support, OT, extra costs)</td>
+            <td class="num"><b>{fmtMoney(runningTotal, currency)}</b></td>
+          </tr>
+        </tfoot>
+      </table>
+    {/if}
 
     {#if saveError}<div class="banner error">{saveError}</div>{/if}
     {#if hasEmptyBf}
       <div class="banner error">A backfill line has no name — complete or remove it before saving or exporting.</div>
+    {/if}
+    {#if hasEmptyDispatch}
+      <div class="banner error">A dispatch line has no worker — complete or remove it before saving or exporting.</div>
     {/if}
 
     <form onsubmit={(e) => { e.preventDefault(); if (editable) onSaveButton(); }}>
@@ -636,6 +706,7 @@
           <label>Work Days
             <input class="num" inputmode="numeric" bind:value={form.workDays} placeholder={String(countWorkDays(month))} />
           </label>
+          {#if !dispatch}
           <label>Public Holidays (paid to FT)
             <input
               class="num"
@@ -677,8 +748,10 @@
             class:cost-flag={(parseInt(form.publicHolidays, 10) || 0) > 0}
             title="FT Public Holidays always equal the month-level value"
           >FT PH: {form.publicHolidays || 0}</span>
+          {/if}
         </div>
 
+        {#if !dispatch}
         <h3>Backfill (BF) workers</h3>
         {#if bfs.length === 0}
           <p class="empty">No BF lines. Enter an FT Leave &gt; 0 to get one suggested, or add one manually.</p>
@@ -747,6 +820,48 @@
             </label>
           {/if}
         </div>
+        {/if}
+
+        {#if dispatch}
+          <h3>Dispatch days</h3>
+          <p class="note">
+            On-request work only, billed per day at the site's daily rate. Add one line per worker with the number of days and an optional note
+            (e.g. a ticket number). A month may have many days — or none at all.
+          </p>
+          {#if form.dispatchLines.length === 0}
+            <p class="empty">No dispatch days yet. Add a line for each worker/day set.</p>
+          {/if}
+          {#each form.dispatchLines as l, i}
+            <div class="row line" class:incomplete={l.workerName.trim() === ''}>
+              {#if l.other}
+                <input class="grow" placeholder="Worker name" bind:value={l.workerName} />
+                <button type="button" class="ghost mini" onclick={() => (l.other = false)}>Use list</button>
+              {:else}
+                <select class="grow" bind:value={l.workerName} onchange={() => selectDispatchWorker(l)}>
+                  <option value="" disabled>Select worker…</option>
+                  {#each lineWorkerNames as n (n)}
+                    <option value={n}>{n}</option>
+                  {/each}
+                  {#if l.workerName !== '' && !lineWorkerNames.includes(l.workerName)}
+                    <option value={l.workerName}>{l.workerName} (this month only)</option>
+                  {/if}
+                  <option value="__other__">+ Other / New tech…</option>
+                </select>
+              {/if}
+              <label class="days-label">Days
+                <input class="num" inputmode="decimal" bind:value={l.days} placeholder="e.g. 3" />
+              </label>
+              <label class="grow">Notes
+                <input bind:value={l.notes} placeholder="Ticket number / note (optional)" />
+              </label>
+              <span class="empty note">= {fmtMoney(Math.round(toHalfNum(l.days) * res!.entry.rate_minor), currency)}</span>
+              <button type="button" class="bin" title="Remove line" onclick={() => form!.dispatchLines.splice(form!.dispatchLines.indexOf(l), 1)}>🗑</button>
+            </div>
+          {/each}
+          <div class="row">
+            <button type="button" class="ghost" onclick={addDispatch}>+ Add dispatch day</button>
+          </div>
+        {/if}
 
         <h3>Extra Support</h3>
         {#if form.extraSupport.length === 0}<p class="empty">None. FT and a BF working the same day is recorded here.</p>{/if}
@@ -884,14 +999,14 @@
 
       {#if isAdmin && !frozen}
         <div class="row actions">
-          <button type="submit" disabled={saving || hasEmptyBf}>
+          <button type="submit" disabled={saving || hasEmptyBf || hasEmptyDispatch}>
             {saving ? 'Saving…' : version === 0 ? 'Save (creates v1)' : 'Save…'}
           </button>
           <button
             type="button"
             class="ghost"
-            disabled={hasEmptyBf}
-            title={hasEmptyBf ? 'Complete every BF name first' : 'Read-only preview of the last saved data'}
+            disabled={hasEmptyBf || hasEmptyDispatch}
+            title={hasEmptyBf || hasEmptyDispatch ? 'Complete every named line first' : 'Read-only preview of the last saved data'}
             onclick={openSitePreview}
           >
             Preview
@@ -899,8 +1014,8 @@
           <button
             type="button"
             class="ghost"
-            disabled={hasEmptyBf}
-            title={hasEmptyBf ? 'Complete every BF name first' : dirty ? 'Saves the current edits first, then opens the export view' : 'Opens the printable export view'}
+            disabled={hasEmptyBf || hasEmptyDispatch}
+            title={hasEmptyBf || hasEmptyDispatch ? 'Complete every named line first' : dirty ? 'Saves the current edits first, then opens the export view' : 'Opens the printable export view'}
             onclick={saveThenExport}
           >
             {dirty ? 'Save & Export' : 'Export'}
@@ -938,6 +1053,9 @@
             <p class="empty">Work Days {viewing.snapshot.work_days} · PH {viewing.snapshot.public_holidays} · Leave {viewing.snapshot.ft_leave} · FT Days {viewing.snapshot.ft_days_worked} · FT {viewing.snapshot.ft_name || '—'} · Missed {viewing.snapshot.missed_coverage}</p>
             {#each viewing.snapshot.bfs as b}
               <p>BF: {b.name || '(unnamed)'} — {b.days_worked} days</p>
+            {/each}
+            {#each viewing.snapshot.dispatch_lines ?? [] as l}
+              <p>Dispatch: {l.worker_name || '(unnamed)'} — {l.days} day{l.days === 1 ? '' : 's'}{l.notes ? ` · ${l.notes}` : ''}</p>
             {/each}
             {#each viewing.snapshot.extra_support as l}
               <p>Support: {l.worker_name || '(unnamed)'} — {l.days} d × {fmtMoney(l.rate_minor, currency)}</p>
@@ -1008,6 +1126,10 @@
     color: var(--danger);
   }
   .saved-at { font-size: 0.78rem; }
+  .notes-cell {
+    color: var(--ink-soft);
+    font-style: italic;
+  }
   .actions { margin-top: 0.9rem; }
   .conflict {
     margin-top: 0.7rem;

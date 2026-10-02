@@ -21,6 +21,8 @@ export interface EntryFormState {
   extraCosts: string; // major units, converted on save
   notes: string;
   bfs: { name: string; daysWorked: string; halfRate: string }[];
+  /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
+  dispatchLines: { workerName: string; other: boolean; days: string; notes: string }[];
   extraSupport: { workerName: string; other: boolean; days: string; rate: string; halfRate: string }[];
   otLines: {
     workerName: string;
@@ -59,6 +61,12 @@ export function toFormState(res: EntryResponse): EntryFormState {
       daysWorked: s(b.days_worked),
       halfRate: b.half_day_rate_minor === 0 ? '' : (b.half_day_rate_minor / 100).toFixed(2),
     })),
+    dispatchLines: res.dispatchLines.map((l) => ({
+      workerName: l.worker_name,
+      other: false,
+      days: s(l.days),
+      notes: l.notes,
+    })),
     extraSupport: res.extraSupport.map((l) => ({
       workerName: l.worker_name,
       other: false,
@@ -85,6 +93,10 @@ export function toFormState(res: EntryResponse): EntryFormState {
 /** Fresh month: compute suggestions from zeroed counters + workday count. */
 export function freshDefaults(res: EntryResponse): Partial<EntryFormState> {
   const workDays = countWorkDays(res.entry.month);
+  // A dispatch site has no full-time worker, so no FT name / FT-days default.
+  if (res.entry.billing_type === 'dispatch') {
+    return { workDays: String(workDays), ftDaysWorked: '', ftName: '' };
+  }
   return {
     workDays: String(workDays),
     ftDaysWorked: String(workDays),

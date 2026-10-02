@@ -18,6 +18,7 @@ import type {
   ProjectRow,
   ExtraSupportRow,
   EntryBfRow,
+  DispatchLineRow,
 } from '../types';
 import { computeWorkerShares, clientBillingTotal, defaultHalfDayRate, dailyEquivalent } from './calc';
 
@@ -44,15 +45,24 @@ export interface SummaryOtLine {
   amount: number;
 }
 
+/** One dispatch line: worker + days + optional note (ticket number), + amount. */
+export interface SummaryDispatchLine {
+  workerName: string;
+  days: number;
+  notes: string | null; // null → omit the note cell
+  amount: number;
+}
+
 export interface SummarySite {
   project: ProjectRow;
   entry: MonthlyEntryRow;
-  billingType: 'Monthly' | 'Daily';
+  billingType: 'Monthly' | 'Daily' | 'Dispatch';
   rateMinor: number;
   workDays: number;
   publicHolidays: number;
   missedCoverage: number | null; // null → hide (0, or export toggle off)
   workers: SummaryWorker[];
+  dispatchLines: SummaryDispatchLine[]; // [] → not a dispatch site (or no lines)
   extraSupport: SummaryExtraLine[]; // [] → omit section
   otLines: SummaryOtLine[]; // [] → omit section
   extraCosts: number | null; // null → hide (0)
@@ -80,10 +90,11 @@ export function buildClientSummary(
     bfs: EntryBfRow[];
     extraSupport: ExtraSupportRow[];
     otLines: OtLineRow[];
+    dispatchLines: DispatchLineRow[];
   }[],
   opts?: { live?: boolean },
 ): ClientSummary {
-  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines }) => {
+  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines, dispatchLines }) => {
     // §5.4: one reconciled computation feeds the worker table so FT + BF
     // billables sum EXACTLY to the billed day-pool total — no phantom cents.
     const shares = computeWorkerShares(entry, bfs);
@@ -111,12 +122,12 @@ export function buildClientSummary(
       });
     }
 
-    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs);
+    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs, dispatchLines);
 
     return {
       project,
       entry,
-      billingType: entry.billing_type === 'monthly' ? 'Monthly' : 'Daily',
+      billingType: entry.billing_type === 'monthly' ? 'Monthly' : entry.billing_type === 'daily' ? 'Daily' : 'Dispatch',
       rateMinor: entry.rate_minor,
       workDays: entry.work_days,
       publicHolidays: entry.public_holidays,
@@ -124,6 +135,16 @@ export function buildClientSummary(
       missedCoverage:
         entry.missed_coverage > 0 && entry.show_missed_coverage === 1 ? entry.missed_coverage : null,
       workers,
+      // Dispatch is the only type that carries dispatch lines; an unnamed line
+      // is skipped here (save/export are blocked on it anyway — belt and braces).
+      dispatchLines: dispatchLines
+        .filter((l) => l.worker_name !== '')
+        .map((l) => ({
+          workerName: l.worker_name,
+          days: l.days,
+          notes: l.notes.trim() !== '' ? l.notes.trim() : null,
+          amount: Math.round(l.days * entry.rate_minor),
+        })),
       extraSupport: extraSupport.map((l) => ({
         workerName: l.worker_name,
         days: l.days,
