@@ -39,7 +39,10 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    FT Days, any BF days — **including over a previous manual override**. An
    override holds only until the next upstream change. On **Daily** sites
    these fields never auto-apply; they only *suggest*. Never reintroduce
-   detach/re-arm state for this.
+   detach/re-arm state for this. **Opening a saved month applies nothing:**
+   the effects are keyed to their upstream inputs, so the loaded FT Days and
+   Missed Coverage stay exactly as stored — a month saved as 20 FT / 1 missed
+   reopens as 20 / 1, never 22 / 0.
 2. **Leave → BF creates exactly ONE line, ever (§4).** First Leave > 0 pushes
    one empty-named BF line (`days = Leave`). Every later Leave edit **re-syncs
    `bfs[0].daysWorked` to the new Leave — even over a manual edit** — it never

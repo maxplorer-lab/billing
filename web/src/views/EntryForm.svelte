@@ -49,6 +49,15 @@
   let conflict: { currentVersion: number } | null = $state(null);
   let prevLeave = 0;
 
+  // Auto-calc guards (§3). The FT/MC effects must fire when an UPSTREAM input
+  // changes — never on the load of an already-saved month, which would
+  // overwrite the stored FT Days / Missed Coverage with the suggestion (a
+  // month saved as 20 / 1 kept snapping back to 22 / 0). Both keys are
+  // reseeded from the freshly loaded form, so the first run after a load is
+  // a no-op and every later input change applies as before.
+  let ftdKey = '';
+  let mcKey = '';
+
   // §7.7: Save on a versioned month asks overwrite-vs-new-version first.
   let showSavePrompt = $state(false);
   let pendingExport = $state(false);
@@ -96,6 +105,9 @@
   // previous override. An override survives only until the next upstream
   // change; typing in the cell itself never triggers re-application (its
   // current value is read untracked, so it is not a dependency).
+  // Opening a SAVED month is NOT an upstream change: the loaded FT Days /
+  // Missed Coverage stay exactly as stored (the effects are keyed to their
+  // upstream inputs), so a month saved 20 FT / 1 missed reopens 20 / 1.
   let flashFtd = $state(false);
   let flashMc = $state(false);
   let flashBf = $state(false);
@@ -113,15 +125,29 @@
     }, 1400);
   }
 
+  /** The inputs FT Days Worked is derived from — its change key. */
+  function ftdInputKey(f: EntryFormState): string {
+    return [parseInt(f.workDays, 10) || 0, parseInt(f.publicHolidays, 10) || 0, parseInt(f.ftLeave, 10) || 0].join('|');
+  }
+
+  /** The inputs Missed Coverage is derived from — its change key. */
+  function mcInputKey(f: EntryFormState): string {
+    const bfDays = bfs.reduce((s, b) => s + toHalfNum(b.daysWorked), 0);
+    return [parseInt(f.workDays, 10) || 0, parseInt(f.publicHolidays, 10) || 0, toHalfNum(f.ftDaysWorked), bfDays].join('|');
+  }
+
   // FT Days Worked = Work Days − PH − Leave (clamped).
   // Daily-billed sites are not full-time contracts — suggestions only there.
   $effect(() => {
     const f = form;
     if (!f || !editable || simpleProject) return;
+    const key = ftdInputKey(f);
+    if (key === ftdKey) return; // loaded value (or already applied) — keep it
     const wd = parseInt(f.workDays, 10) || 0;
     const ph = parseInt(f.publicHolidays, 10) || 0;
     const leave = parseInt(f.ftLeave, 10) || 0;
     untrack(() => {
+      ftdKey = key;
       const s = Math.max(0, wd - ph - leave);
       if (f.ftDaysWorked !== showDays(s)) {
         f.ftDaysWorked = showDays(s);
@@ -135,11 +161,14 @@
   $effect(() => {
     const f = form;
     if (!f || !editable || simpleProject) return;
+    const key = mcInputKey(f);
+    if (key === mcKey) return; // loaded value (or already applied) — keep it
     const wd = parseInt(f.workDays, 10) || 0;
     const ph = parseInt(f.publicHolidays, 10) || 0;
     const ftDays = toHalfNum(f.ftDaysWorked);
     const bfDays = bfs.reduce((s, b) => s + toHalfNum(b.daysWorked), 0);
     untrack(() => {
+      mcKey = key;
       const s = Math.max(0, wd - ph - ftDays - bfDays);
       if (f.missedCoverage !== showDays(s)) {
         f.missedCoverage = showDays(s);
@@ -205,6 +234,12 @@
         if (r.entry.billing_type !== 'dispatch') {
           form.missedCoverage = showDays(missedCoverageSuggestion({ ...form, bfs }));
         }
+      }
+      // Seed the auto-calc guards from what was just loaded: opening a month
+      // never recomputes — and so never overwrites — its saved values.
+      if (form) {
+        ftdKey = ftdInputKey(form);
+        mcKey = mcInputKey(form);
       }
       savedSig = signature();
       presence.join(`entry:${pid}:${m}`, $me?.username ?? '?');
