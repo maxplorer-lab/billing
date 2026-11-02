@@ -62,6 +62,7 @@ export function summaryToCsv(summary: ClientSummary): string {
       site.workers.length === 0 &&
       site.dispatchLines.length === 0 &&
       site.extraSupport.length === 0 &&
+      site.ktLines.length === 0 &&
       site.otLines.length === 0
     ) {
       rows.push([
@@ -122,6 +123,24 @@ export function summaryToCsv(summary: ClientSummary): string {
         summary.month,
         ...head,
         'Extra Support',
+        l.workerName,
+        '',
+        String(l.days),
+        '',
+        '',
+        '',
+        '',
+        '',
+        money(l.amount),
+        '',
+      ]);
+    }
+    for (const l of site.ktLines) {
+      rows.push([
+        summary.client.name,
+        summary.month,
+        ...head,
+        'KT session',
         l.workerName,
         '',
         String(l.days),

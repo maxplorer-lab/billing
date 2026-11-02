@@ -73,6 +73,17 @@
       </table>
     {/if}
 
+    {#if site.ktLines.length > 0}
+      <table>
+        <thead><tr><th>KT session</th><th class="num">Days</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          {#each site.ktLines as l}
+            <tr><td>{l.workerName}</td><td class="num">{l.days}</td><td class="num">{fmtMoney(l.amount, currency)}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+
     {#if site.otLines.length > 0}
       <table>
         <thead><tr><th>Overtime</th><th>Type</th><th class="num">Qty</th><th class="num">Multiplier</th><th class="num">Amount</th></tr></thead>

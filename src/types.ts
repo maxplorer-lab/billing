@@ -128,6 +128,22 @@ export interface ExtraSupportRow {
   position: number;
 }
 
+/**
+ * One KT session line. Billed exactly like Extra Support (worker + days + rate,
+ * trailing .5 day at the half-day rate) but stored and shown separately, so a
+ * month can carry Extra Support and KT session lines side by side.
+ */
+export interface KtLineRow {
+  /** §3 half-day support: 0 = half of the line rate; > 0 overrides. */
+  half_day_rate_minor: number;
+  id: string;
+  entry_id: string;
+  worker_name: string;
+  days: number;
+  rate_minor: number;
+  position: number;
+ }
+
 export interface OtLineRow {
   id: string;
   entry_id: string;
@@ -157,6 +173,7 @@ export interface EntryWithLines {
   entry: MonthlyEntryRow;
   bfs: EntryBfRow[];
   extraSupport: ExtraSupportRow[];
+  ktLines: KtLineRow[];
   otLines: OtLineRow[];
   dispatchLines: DispatchLineRow[];
 }

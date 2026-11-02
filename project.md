@@ -99,6 +99,7 @@ Both the Dashboard entry and every export show a short header line under the sit
 | BFs | Dynamic list. Days accept half-day increments. See detailed behaviour in §4. |
 | Dispatch days | **Dispatch sites only.** A dynamic list replacing the FT/BF day pool. Each line is a **worker** (dropdown: the site's linked workers + the usual "+ Other / New tech…" free-text escape), a **number of days** (0.5 steps allowed), and an optional **per-line note** (e.g. a ticket number). Lines are billed at the project's daily rate; a month may hold many lines/days or none. Each line has a bin icon; an empty worker name blocks Save and Export (same rule as a BF line). |
 | Extra Support lines | Optional, multiple. Worker (dropdown: the site's **main worker + assigned BFs**, same list as OT) + days (half-day increments allowed) + rate (defaults to the internal daily equivalent, editable). Each line has a bin icon. |
+| KT session lines | Optional, multiple — billed **exactly like Extra Support** (same worker dropdown, days at 0.5 steps, rate, half-day rate, bin icon) but held as a **separate list and section**, with its own lines, its own amount column and its own export table. A month shows Extra Support and KT session side by side; the two never merge. |
 | Overtime (OT) lines | Optional, multiple. Worker (same dropdown: main worker + assigned BFs) + type (Daily/Hourly) + quantity + **OT rate** + **Multiplier**. The OT rate is the amount billed per unit — per **day** for a Daily line, per **hour** for an Hourly line — and *empty* means "use the site default": the daily equivalent, or an eighth of it per hour. Typing a value overrides it for that line only. Amount defaults to OT rate × quantity × multiplier (an Hourly line over 4 h still bills one full day = 8 hourly rates) and keeps following those inputs — **fractional quantities are allowed**, so 0.5 h re-prices to half the hourly rate, on a freshly added line and on a reopened saved one alike. A typed amount always wins: once you type your own figure that line stops following its inputs. On load, a line whose stored amount equals the formula stays auto (blue in the form); one whose stored amount differs was typed on purpose and is never rewritten by a later Hours/rate/multiplier change. The multiplier is the OT rate factor — `1` = plain rate, `1.5` = time and a half, `2` = double time — and is **labelled explicitly everywhere** — the column/field is always the word `Multiplier` (dashboard field under the *Overtime (OT)* heading with a hint line; `Type · Qty · Multiplier · Amount` on the on-screen site card and in the PDF; `OT Multiplier` in the CSV), never a bare `×`. The **value** is rendered as a factor, `×1.5`. The amount defaults to quantity × rate × multiplier. > 4 hours = 1 full day of OT. Each line has a bin icon. |
 | Extra Costs | Site-level amount (e.g. transport). Shown only when > 0, in a red box. |
 | Notes | Free text. |
@@ -168,15 +169,16 @@ These formulas are used by the application logic. **They must never appear on an
 ```
 (Work Days − Missed Coverage) × Daily Equivalent
 + sum of all Extra Support lines
++ sum of all KT session lines
 + Extra Costs
 + sum of all OT amounts
 ```
-**Daily** sites bill the days actually worked (FT days + BF days + Extra Support days) × the daily rate, plus Extra Costs and OT.
+**Daily** sites bill the days actually worked (FT days + BF days + Extra Support days + KT session days) × the daily rate, plus Extra Costs and OT.
 
 **Dispatch** sites bill every dispatched day at the project's daily rate:
 ```
 Σ(dispatch line days) × Daily Rate
-+ Extra Support days, if any, at the same daily rate
++ Extra Support and KT session days, if any, at the same daily rate
 + Extra Costs
 + sum of all OT amounts
 ```
@@ -283,6 +285,7 @@ The Client Summary view and the generated PDF / CSV are the only client-facing d
     - One row per BF that has a filled name: Name · Role · Days Worked · Billable
     - **Dispatch sites** show a **Dispatch** table instead — Worker · Days · Notes · Amount (one row per dispatch line, note included when present)
   - Extra Support table (only if lines exist)
+  - KT session table (only if lines exist)
   - Overtime table (only if lines exist)
   - Extra Costs (only if > 0)
   - Notes (only if present)

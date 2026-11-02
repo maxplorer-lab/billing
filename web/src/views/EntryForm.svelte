@@ -195,6 +195,7 @@
       b: bfs.map((b) => [b.name, b.daysWorked, b.halfRate]),
       d: form.dispatchLines.map((l) => [l.workerName, l.days, l.notes]),
       s: form.extraSupport.map((l) => [l.workerName, l.days, l.rate, l.halfRate]),
+      k: form.ktLines.map((l) => [l.workerName, l.days, l.rate, l.halfRate]),
       o: form.otLines.map((l) => [l.workerName, l.otType, l.quantity, l.multiplier, l.rate, l.amount]),
     });
   }
@@ -307,6 +308,19 @@
     });
   }
 
+  // KT session lines mirror Extra Support exactly — worker, days, rate and an
+  // optional half-day rate — but live in their own list and section.
+  function addKt() {
+    if (!form) return;
+    form.ktLines.push({
+      workerName: '',
+      other: false,
+      days: '',
+      rate: dailyEq > 0 ? (dailyEq / 100).toFixed(2) : '',
+      halfRate: '',
+    });
+  }
+
   function selectDispatchWorker(l: { workerName: string; other: boolean }) {
     if (l.workerName === '__other__') {
       l.other = true;
@@ -377,6 +391,12 @@
         notes: l.notes,
       })),
       extra_support: form.extraSupport.map((l) => ({
+        worker_name: l.workerName.trim(),
+        days: toHalfNum(l.days),
+        rate_minor: parseMoneyInput(l.rate),
+        half_day_rate_minor: parseMoneyInput(l.halfRate),
+      })),
+      kt_lines: form.ktLines.map((l) => ({
         worker_name: l.workerName.trim(),
         days: toHalfNum(l.days),
         rate_minor: parseMoneyInput(l.rate),
@@ -536,6 +556,17 @@
         }, 0)
       : 0,
   );
+  /** KT session lines price exactly like Extra Support (same half-day rule). */
+  let ktTotal = $derived(
+    form
+      ? form.ktLines.reduce((s, l) => {
+          const whole = Math.floor(toHalfNum(l.days));
+          const half = Math.round((toHalfNum(l.days) - whole) * 2);
+          const hr = parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate));
+          return s + whole * parseMoneyInput(l.rate) + half * hr;
+        }, 0)
+      : 0,
+  );
   let otTotal = $derived(form ? form.otLines.reduce((s, l) => s + parseMoneyInput(l.amount), 0) : 0);
   let runningTotal = $derived(
     form
@@ -547,18 +578,20 @@
             // Every dispatched day bills at the site's daily rate.
             const dispatchDays = form.dispatchLines.reduce((s, l) => s + toHalfNum(l.days), 0);
             const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days), 0);
-            return (dispatchDays + supportDays) * rate + costs + otTotal;
+            const ktDays = form.ktLines.reduce((s, l) => s + toHalfNum(l.days), 0);
+            return (dispatchDays + supportDays + ktDays) * rate + costs + otTotal;
           }
           if (res?.entry.billing_type === 'daily') {
             // Daily contracts bill the days actually worked (FT + BF + support).
             const bfDays = bfs.reduce((s, b) => s + toHalfNum(b.daysWorked), 0);
             const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days), 0);
-            const worked = toHalfNum(form.ftDaysWorked) + bfDays + supportDays;
+            const ktDays = form.ktLines.reduce((s, l) => s + toHalfNum(l.days), 0);
+            const worked = toHalfNum(form.ftDaysWorked) + bfDays + supportDays + ktDays;
             return worked * rate + costs + otTotal;
           }
           const billedDays = Math.max(0, wd - (parseInt(form.missedCoverage, 10) || 0));
           const base = wd <= 0 ? 0 : Math.round((billedDays * rate) / wd);
-          return base + supportTotal + otTotal + costs;
+          return base + supportTotal + ktTotal + otTotal + costs;
         })()
       : 0,
   );
@@ -589,6 +622,12 @@
         notes: l.notes,
       })),
       extra_support: form.extraSupport.map((l) => ({
+        worker_name: l.workerName.trim(),
+        days: toHalfNum(l.days),
+        rate_minor: parseMoneyInput(l.rate),
+        half_day_rate_minor: parseMoneyInput(l.halfRate),
+      })),
+      kt_lines: form.ktLines.map((l) => ({
         worker_name: l.workerName.trim(),
         days: toHalfNum(l.days),
         rate_minor: parseMoneyInput(l.rate),
@@ -937,6 +976,45 @@
           <button type="button" class="ghost" onclick={addSupport}>+ Add Extra Support</button>
         </div>
 
+        <h3>KT session</h3>
+        {#if form.ktLines.length === 0}<p class="empty">None. Knowledge-transfer days are billed exactly like Extra Support.</p>{/if}
+        {#each form.ktLines as l}
+          <div class="row line">
+            {#if l.other}
+              <input class="grow" placeholder="Technician / replacement name" bind:value={l.workerName} />
+              <button type="button" class="ghost mini" onclick={() => (l.other = false)}>Use list</button>
+            {:else}
+              <select class="grow" bind:value={l.workerName} onchange={() => selectSupport(l)}>
+                <option value="" disabled>Select worker…</option>
+                {#each lineWorkerNames as n (n)}
+                  <option value={n}>{n}</option>
+                {/each}
+                {#if l.workerName !== '' && !lineWorkerNames.includes(l.workerName)}
+                  <option value={l.workerName}>{l.workerName} (this month only)</option>
+                {/if}
+                <option value="__other__">+ Other / New tech…</option>
+              </select>
+            {/if}
+            <label class="days-label">Days
+              <input class="num" inputmode="decimal" bind:value={l.days} placeholder="0.5 steps" />
+            </label>
+            <label class="days-label">Rate
+              <input class="num" inputmode="decimal" bind:value={l.rate} />
+            </label>
+            <label class="days-label" title="The trailing .5 day bills at this rate; empty = half this line's rate">Half rate
+              <input class="num" inputmode="decimal" bind:value={l.halfRate} />
+            </label>
+            {#if toHalfNum(l.days) % 1 !== 0}
+              <span class="empty note">Half day rate: {fmtMoney(parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate)), currency)}</span>
+            {/if}
+            <span class="empty note">= {fmtMoney(Math.floor(toHalfNum(l.days)) * parseMoneyInput(l.rate) + Math.round((toHalfNum(l.days) % 1) * 2) * (parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate))), currency)}</span>
+            <button type="button" class="bin" title="Remove line" onclick={() => form!.ktLines.splice(form!.ktLines.indexOf(l), 1)}>🗑</button>
+          </div>
+        {/each}
+        <div class="row">
+          <button type="button" class="ghost" onclick={addKt}>+ Add KT session</button>
+        </div>
+
         <h3>Overtime (OT)</h3>
         <p class="note">
           OT rate defaults to the site's daily equivalent for a Daily line and an eighth of it per hour for an Hourly line — type a value to
@@ -1094,6 +1172,9 @@
             {/each}
             {#each viewing.snapshot.extra_support as l}
               <p>Support: {l.worker_name || '(unnamed)'} — {l.days} d × {fmtMoney(l.rate_minor, currency)}</p>
+            {/each}
+            {#each viewing.snapshot.kt_lines ?? [] as l}
+              <p>KT session: {l.worker_name || '(unnamed)'} — {l.days} d × {fmtMoney(l.rate_minor, currency)}</p>
             {/each}
             {#each viewing.snapshot.ot_lines as l}
               <p>

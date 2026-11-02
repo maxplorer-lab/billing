@@ -10,6 +10,7 @@ import type {
   EntryVersionRow,
   Env,
   ExtraSupportRow,
+  KtLineRow,
   MonthlyEntryRow,
   OtLineRow,
   ProjectRow,
@@ -223,7 +224,7 @@ export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName:
   if (!worker) throw new Error('Worker not found');
   const from = worker.name;
   const to = newName.trim();
-  const empty: RenameCounts = { entries: 0, bfs: 0, dispatch: 0, support: 0, ot: 0, versions: 0 };
+  const empty: RenameCounts = { entries: 0, bfs: 0, dispatch: 0, support: 0, kt: 0, ot: 0, versions: 0 };
   if (to === '' || from === to) return empty;
 
   // Count first: the counts are what the dashboard reports back, and this is the
@@ -234,15 +235,17 @@ export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName:
               (SELECT COUNT(*) FROM entry_bfs WHERE name = ?) AS bfs,
               (SELECT COUNT(*) FROM dispatch_lines WHERE worker_name = ?) AS dispatch,
               (SELECT COUNT(*) FROM extra_support_lines WHERE worker_name = ?) AS support,
+              (SELECT COUNT(*) FROM kt_lines WHERE worker_name = ?) AS kt,
               (SELECT COUNT(*) FROM ot_lines WHERE worker_name = ?) AS ot`,
     )
-    .bind(from, from, from, from, from)
+    .bind(from, from, from, from, from, from)
     .first<Omit<RenameCounts, 'versions'>>();
   const counts: RenameCounts = {
     entries: counted?.entries ?? 0,
     bfs: counted?.bfs ?? 0,
     dispatch: counted?.dispatch ?? 0,
     support: counted?.support ?? 0,
+    kt: counted?.kt ?? 0,
     ot: counted?.ot ?? 0,
     versions: 0,
   };
@@ -254,6 +257,7 @@ export async function renameWorkerEverywhere(db: Env['DB'], id: string, newName:
     db.prepare('UPDATE entry_bfs SET name = ? WHERE name = ?').bind(to, from),
     db.prepare('UPDATE dispatch_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
     db.prepare('UPDATE extra_support_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
+    db.prepare('UPDATE kt_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
     db.prepare('UPDATE ot_lines SET worker_name = ? WHERE worker_name = ?').bind(to, from),
   ]);
 
@@ -469,20 +473,23 @@ export interface BfsWithIds {
   bfs: EntryBfRow[];
   dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
+  ktLines: KtLineRow[];
   otLines: OtLineRow[];
 }
 
 export async function getLines(db: Env['DB'], entryId: string): Promise<BfsWithIds> {
-  const [bfs, dispatchLines, extraSupport, otLines] = await Promise.all([
+  const [bfs, dispatchLines, extraSupport, ktLines, otLines] = await Promise.all([
     db.prepare('SELECT * FROM entry_bfs WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<EntryBfRow>(),
     db.prepare('SELECT * FROM dispatch_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<DispatchLineRow>(),
     db.prepare('SELECT * FROM extra_support_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<ExtraSupportRow>(),
+    db.prepare('SELECT * FROM kt_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<KtLineRow>(),
     db.prepare('SELECT * FROM ot_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<OtLineRow>(),
   ]);
   return {
     bfs: bfs.results ?? [],
     dispatchLines: dispatchLines.results ?? [],
     extraSupport: extraSupport.results ?? [],
+    ktLines: ktLines.results ?? [],
     otLines: otLines.results ?? [],
   };
 }
@@ -624,6 +631,7 @@ export async function saveEntry(
   stmts.push(db.prepare('DELETE FROM entry_bfs WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM dispatch_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM extra_support_lines WHERE entry_id = ?').bind(existing.id));
+  stmts.push(db.prepare('DELETE FROM kt_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM ot_lines WHERE entry_id = ?').bind(existing.id));
 
   payload.bfs.forEach((b, i) => {
@@ -641,6 +649,12 @@ export async function saveEntry(
   payload.extra_support.forEach((l, i) => {
     stmts.push(
       db.prepare('INSERT INTO extra_support_lines (id, entry_id, worker_name, days, rate_minor, half_day_rate_minor, position) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(newId(), existing.id, l.worker_name, l.days, l.rate_minor, l.half_day_rate_minor, i),
+    );
+  });
+  payload.kt_lines.forEach((l, i) => {
+    stmts.push(
+      db.prepare('INSERT INTO kt_lines (id, entry_id, worker_name, days, rate_minor, half_day_rate_minor, position) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .bind(newId(), existing.id, l.worker_name, l.days, l.rate_minor, l.half_day_rate_minor, i),
     );
   });
@@ -740,6 +754,7 @@ export async function loadClientMonthRows(
     bfs: EntryBfRow[];
     dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
+    ktLines: KtLineRow[];
     otLines: OtLineRow[];
   }[]
 > {
@@ -750,6 +765,7 @@ export async function loadClientMonthRows(
     bfs: EntryBfRow[];
     dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
+    ktLines: KtLineRow[];
     otLines: OtLineRow[];
   }[] = [];
   for (const project of projects) {

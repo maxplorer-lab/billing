@@ -56,6 +56,7 @@ entryRoutes.get('/', async (c) => {
       bfs: withLines.bfs,
       dispatchLines: withLines.dispatchLines,
       extraSupport: withLines.extraSupport,
+      ktLines: withLines.ktLines,
       otLines: withLines.otLines,
       project,
       workerNames,

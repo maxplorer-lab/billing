@@ -24,6 +24,8 @@ export interface EntryFormState {
   /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
   dispatchLines: { workerName: string; other: boolean; days: string; notes: string }[];
   extraSupport: { workerName: string; other: boolean; days: string; rate: string; halfRate: string }[];
+  /** KT session lines: same shape and rules as Extra Support, own section. */
+  ktLines: { workerName: string; other: boolean; days: string; rate: string; halfRate: string }[];
   otLines: {
     workerName: string;
     /** true → free-text mode (picked "+ Other / New tech…" from the dropdown). */
@@ -68,6 +70,13 @@ export function toFormState(res: EntryResponse): EntryFormState {
       notes: l.notes,
     })),
     extraSupport: res.extraSupport.map((l) => ({
+      workerName: l.worker_name,
+      other: false,
+      days: s(l.days),
+      rate: l.rate_minor === 0 ? '' : (l.rate_minor / 100).toFixed(2),
+      halfRate: l.half_day_rate_minor === 0 ? '' : (l.half_day_rate_minor / 100).toFixed(2),
+    })),
+    ktLines: res.ktLines.map((l) => ({
       workerName: l.worker_name,
       other: false,
       days: s(l.days),

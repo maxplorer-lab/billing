@@ -84,20 +84,30 @@ describe('renameInSnapshot', () => {
     expect(out.dispatch_lines[0].worker_name).toBe('Rado Novo');
     expect(out.dispatch_lines[0].notes).toBe('TICK-1'); // notes never touched
   });
+
+  it('renames KT session line worker names too', () => {
+    const json = snap({ kt_lines: [{ worker_name: 'Rado', days: 2 }] });
+    const res = renameInSnapshot(json, 'Rado', 'Rado Novo');
+    expect(res.changed).toBe(true);
+    const out = JSON.parse(res.json);
+    expect(out.kt_lines[0].worker_name).toBe('Rado Novo');
+    expect(out.kt_lines[0].days).toBe(2);
+  });
 });
 
 describe('rename counting helpers', () => {
   it('describes the spread of a rename for the dashboard toast', () => {
-    expect(describeRename({ entries: 12, bfs: 3, dispatch: 0, support: 0, ot: 1, versions: 9 })).toBe(
+    expect(describeRename({ entries: 12, bfs: 3, dispatch: 0, support: 0, kt: 0, ot: 1, versions: 9 })).toBe(
       '12 months, 3 BF lines, 1 OT line, 9 versions',
     );
-    expect(describeRename({ entries: 1, bfs: 1, dispatch: 2, support: 1, ot: 0, versions: 0 })).toBe(
-      '1 month, 1 BF line, 2 dispatch lines, 1 Extra Support line',
+    expect(describeRename({ entries: 1, bfs: 1, dispatch: 2, support: 1, kt: 2, ot: 0, versions: 0 })).toBe(
+      '1 month, 1 BF line, 2 dispatch lines, 1 Extra Support line, 2 KT session lines',
     );
   });
 
   it('reports an empty rename', () => {
-    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 0, support: 0, ot: 0, versions: 0 })).toBe(true);
-    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 1, support: 0, ot: 0, versions: 0 })).toBe(false);
+    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 0, support: 0, kt: 0, ot: 0, versions: 0 })).toBe(true);
+    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 1, support: 0, kt: 0, ot: 0, versions: 0 })).toBe(false);
+    expect(isEmptyRename({ entries: 0, bfs: 0, dispatch: 0, support: 0, kt: 1, ot: 0, versions: 0 })).toBe(false);
   });
 });

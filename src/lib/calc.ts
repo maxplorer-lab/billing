@@ -83,8 +83,11 @@ export function clientBillingTotal(
   otLines: Pick<OtLineRow, 'amount_minor'>[],
   bfs: Pick<EntryBfRow, 'days_worked'>[] = [],
   dispatchLines: Pick<DispatchLineRow, 'days'>[] = [],
+  ktLines: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[] = [],
 ): number {
   const support = extraSupport.reduce((s, l) => s + l.days * l.rate_minor, 0);
+  // KT session lines bill exactly like Extra Support: days × the line's rate.
+  const kt = ktLines.reduce((s, l) => s + l.days * l.rate_minor, 0);
   const ot = otLines.reduce((s, l) => s + l.amount_minor, 0);
   if (entry.billing_type === 'dispatch') {
     // §5.2 dispatch: every dispatched day is billed at the site's daily rate.
@@ -92,16 +95,21 @@ export function clientBillingTotal(
     // days (if used) fold in at the same daily rate — exactly like Daily.
     const dispatchDays = dispatchLines.reduce((s, l) => s + l.days, 0);
     const supportDays = extraSupport.reduce((s, l) => s + l.days, 0);
-    return (dispatchDays + supportDays) * entry.rate_minor + entry.extra_costs_minor + ot;
+    const ktDays = ktLines.reduce((s, l) => s + l.days, 0);
+    return (dispatchDays + supportDays + ktDays) * entry.rate_minor + entry.extra_costs_minor + ot;
   }
   if (entry.billing_type === 'daily') {
     const bfDays = bfs.reduce((s, b) => s + b.days_worked, 0);
-    const worked = entry.ft_days_worked + bfDays + extraSupport.reduce((s, l) => s + l.days, 0);
+    const worked =
+      entry.ft_days_worked +
+      bfDays +
+      extraSupport.reduce((s, l) => s + l.days, 0) +
+      ktLines.reduce((s, l) => s + l.days, 0);
     return worked * entry.rate_minor + entry.extra_costs_minor + ot;
   }
   const billedDays = Math.max(0, entry.work_days - Math.max(0, entry.missed_coverage));
   const base = entry.work_days <= 0 ? 0 : Math.round((billedDays * entry.rate_minor) / entry.work_days);
-  return base + support + entry.extra_costs_minor + ot;
+  return base + support + kt + entry.extra_costs_minor + ot;
 }
 
 /** Whole-day and half-day split of a Days value. */

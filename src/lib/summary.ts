@@ -19,6 +19,7 @@ import type {
   ExtraSupportRow,
   EntryBfRow,
   DispatchLineRow,
+  KtLineRow,
 } from '../types';
 import { computeWorkerShares, clientBillingTotal, defaultHalfDayRate, dailyEquivalent } from './calc';
 
@@ -64,6 +65,8 @@ export interface SummarySite {
   workers: SummaryWorker[];
   dispatchLines: SummaryDispatchLine[]; // [] → not a dispatch site (or no lines)
   extraSupport: SummaryExtraLine[]; // [] → omit section
+  /** KT session lines — same shape as Extra Support, its own export section. */
+  ktLines: SummaryExtraLine[]; // [] → omit section
   otLines: SummaryOtLine[]; // [] → omit section
   extraCosts: number | null; // null → hide (0)
   notes: string | null; // null → omit
@@ -91,10 +94,13 @@ export function buildClientSummary(
     extraSupport: ExtraSupportRow[];
     otLines: OtLineRow[];
     dispatchLines: DispatchLineRow[];
+    /** KT session lines; optional so existing callers need not pass one. */
+    ktLines?: KtLineRow[];
   }[],
   opts?: { live?: boolean },
 ): ClientSummary {
-  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines, dispatchLines }) => {
+  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines, dispatchLines, ktLines }) => {
+    const kt = ktLines ?? [];
     // §5.4: one reconciled computation feeds the worker table so FT + BF
     // billables sum EXACTLY to the billed day-pool total — no phantom cents.
     const shares = computeWorkerShares(entry, bfs);
@@ -122,7 +128,7 @@ export function buildClientSummary(
       });
     }
 
-    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs, dispatchLines);
+    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs, dispatchLines, kt);
 
     return {
       project,
@@ -146,6 +152,11 @@ export function buildClientSummary(
           amount: Math.round(l.days * entry.rate_minor),
         })),
       extraSupport: extraSupport.map((l) => ({
+        workerName: l.worker_name,
+        days: l.days,
+        amount: supportAmount(l.days, l.rate_minor, l.half_day_rate_minor),
+      })),
+      ktLines: kt.map((l) => ({
         workerName: l.worker_name,
         days: l.days,
         amount: supportAmount(l.days, l.rate_minor, l.half_day_rate_minor),

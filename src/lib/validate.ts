@@ -23,6 +23,8 @@ export interface EntryPayload {
   /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
   dispatch_lines: { worker_name: string; days: number; notes: string }[];
   extra_support: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
+  /** KT session lines — same shape and rules as Extra Support, kept separate. */
+  kt_lines: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
   ot_lines: {
     worker_name: string;
     ot_type: OtType;
@@ -79,6 +81,7 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
   const bfs = Array.isArray(r.bfs) ? (r.bfs as Record<string, unknown>[]) : [];
   const dispatch = Array.isArray(r.dispatch_lines) ? (r.dispatch_lines as Record<string, unknown>[]) : [];
   const support = Array.isArray(r.extra_support) ? (r.extra_support as Record<string, unknown>[]) : [];
+  const kt = Array.isArray(r.kt_lines) ? (r.kt_lines as Record<string, unknown>[]) : [];
   const ot = Array.isArray(r.ot_lines) ? (r.ot_lines as Record<string, unknown>[]) : [];
 
   const payload: EntryPayload = {
@@ -103,6 +106,12 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
       notes: typeof l.notes === 'string' ? l.notes.trim() : '',
     })),
     extra_support: support.map((l) => ({
+      worker_name: cleanName(l.worker_name),
+      days: toHalf(l.days),
+      rate_minor: toInt(l.rate_minor),
+      half_day_rate_minor: toInt(l.half_day_rate_minor),
+    })),
+    kt_lines: kt.map((l) => ({
       worker_name: cleanName(l.worker_name),
       days: toHalf(l.days),
       rate_minor: toInt(l.rate_minor),

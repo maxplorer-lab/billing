@@ -149,6 +149,7 @@ const saved = await api('PUT', '/api/entries', {
       { name: 'New Tech', days_worked: 1 },
     ],
     extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
+    kt_lines: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
     // §2.4: one line with an explicit OT rate, one without (→ 0 = site default).
     ot_lines: [
       { worker_name: radoName, ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
@@ -181,6 +182,18 @@ check(
   JSON.stringify({ ...afterV1.json?.otLines?.[2], expectedAmount: halfHourMinor }),
 );
 
+// KT session is its own line type billed like Extra Support: both must survive
+// the save/read round-trip independently — never merged into one list.
+check(
+  'KT session lines round-trip separately from Extra Support',
+  afterV1.json?.ktLines?.[0]?.worker_name === anaName &&
+    afterV1.json?.ktLines?.[0]?.days === 1 &&
+    afterV1.json?.extraSupport?.[0]?.worker_name === anaName &&
+    afterV1.json?.ktLines?.length === 1 &&
+    afterV1.json?.extraSupport?.length === 1,
+  JSON.stringify({ kt: afterV1.json?.ktLines, support: afterV1.json?.extraSupport }),
+);
+
 // ── Explicit new-version save → v2 ──
 const savedV2 = await api('PUT', '/api/entries', {
   project_id: projectId,
@@ -202,6 +215,7 @@ const savedV2 = await api('PUT', '/api/entries', {
       { name: 'New Tech', days_worked: 1 },
     ],
     extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
+    kt_lines: [{ worker_name: anaName, days: 2, rate_minor: 10000 }],
     ot_lines: [
       { worker_name: radoName, ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },
     ],
@@ -241,6 +255,7 @@ check(
     poolRename.json?.worker?.name === anaRenamed &&
     poolRename.json?.renamed?.entries >= 1 &&
     poolRename.json?.renamed?.support >= 1 &&
+    poolRename.json?.renamed?.kt >= 1 &&
     poolRename.json?.renamed?.versions >= 2,
   JSON.stringify(poolRename.json?.renamed),
 );
@@ -255,6 +270,11 @@ check(
     support: renamedEntry.json?.extraSupport?.[0]?.worker_name,
     bfs: renamedEntry.json?.bfs?.map((b) => b.name),
   }),
+);
+check(
+  'rename reaches the KT session line too',
+  renamedEntry.json?.ktLines?.[0]?.worker_name === anaRenamed,
+  JSON.stringify(renamedEntry.json?.ktLines?.map((l) => l.worker_name)),
 );
 const archivedSnap = await api('GET', `/api/entries/${entry.json.entry.id}/versions/1`);
 check(

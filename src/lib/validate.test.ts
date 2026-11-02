@@ -30,10 +30,14 @@ describe('normalizeEntryPayload — the empty-BF-name blocking rule', () => {
       work_days: 20,
       bfs: [{ name: ' Rado ', days_worked: 4 }],
       extra_support: [{ worker_name: 'Ana', days: 2, rate_minor: 9000 }],
+      kt_lines: [{ worker_name: ' Rado ', days: 1.5, rate_minor: 8000 }],
       ot_lines: [{ worker_name: 'Ana', ot_type: 'hourly', quantity: 5, multiplier: 1.5, amount_minor: 7000 }],
     });
     expect(p.bfs[0]).toEqual({ name: 'Rado', days_worked: 4, half_day_rate_minor: 0 });
     expect(p.ot_lines[0].ot_type).toBe('hourly');
+    // KT session normalises exactly like Extra Support, in its own array.
+    expect(p.kt_lines[0]).toEqual({ worker_name: 'Rado', days: 1.5, rate_minor: 8000, half_day_rate_minor: 0 });
+    expect(p.extra_support).toHaveLength(1);
   });
 
   it('throws when any BF line has an empty name', () => {

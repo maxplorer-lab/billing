@@ -8,6 +8,7 @@ import type {
   EntryBfRow,
   EntryVersionRow,
   ExtraSupportRow,
+  KtLineRow,
   MonthlyEntryRow,
   OtLineRow,
   ProjectRow,
@@ -43,6 +44,7 @@ export interface EntryResponse {
   bfs: EntryBfRow[];
   dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
+  ktLines: KtLineRow[];
   otLines: OtLineRow[];
   project: ProjectRow;
   workerNames: { main: string; bfs: string[] };
@@ -86,6 +88,7 @@ export type {
   EntryBfRow,
   DispatchLineRow,
   ExtraSupportRow,
+  KtLineRow,
   OtLineRow,
   EntryVersionRow,
   EntryPayload,

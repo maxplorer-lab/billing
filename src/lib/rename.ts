@@ -21,7 +21,7 @@ export interface SnapshotRename {
 }
 
 /** Fields inside a version snapshot that carry a worker name. */
-const LINE_KEYS = ['bfs', 'dispatch_lines', 'extra_support', 'ot_lines'] as const;
+const LINE_KEYS = ['bfs', 'dispatch_lines', 'extra_support', 'kt_lines', 'ot_lines'] as const;
 
 /**
  * Rewrite the worker name inside one stored version snapshot. Unparseable or
@@ -73,6 +73,8 @@ export interface RenameCounts {
   dispatch: number;
   /** Extra Support lines renamed. */
   support: number;
+  /** KT session lines renamed. */
+  kt: number;
   /** Overtime lines renamed. */
   ot: number;
   /** Saved versions whose JSON snapshot was rewritten. */
@@ -81,7 +83,7 @@ export interface RenameCounts {
 
 /** True when a rename touched nothing at all. */
 export function isEmptyRename(c: RenameCounts): boolean {
-  return c.entries + c.bfs + c.dispatch + c.support + c.ot + c.versions === 0;
+  return c.entries + c.bfs + c.dispatch + c.support + c.kt + c.ot + c.versions === 0;
 }
 
 /** "12 months, 3 BF lines, 1 OT line, 9 versions" — for the dashboard toast. */
@@ -94,6 +96,7 @@ export function describeRename(c: RenameCounts): string {
   add(c.bfs, 'BF line');
   add(c.dispatch, 'dispatch line');
   add(c.support, 'Extra Support line');
+  add(c.kt, 'KT session line', 'KT session lines');
   add(c.ot, 'OT line');
   add(c.versions, 'version');
   return parts.join(', ');

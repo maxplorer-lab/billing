@@ -83,6 +83,14 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    rate` (Extra Support days fold in at the same rate) `+ Extra Costs + OT`.
    Worker names are snapshotted, so a pool rename rewrites `dispatch_lines` and
    every version snapshot too.
+7c. **KT session is Extra Support's twin (§2.5).** `kt_lines` has the same
+   shape and rules as `extra_support_lines` — worker + days + rate + optional
+   half-day rate, the trailing `.5` priced at that line's half-day rate — but
+   it is a **separate list, section and export table**. Never merge the two: a
+   month may hold both, and the dashboard, summary, PDF and CSV each show KT
+   session as its own block with its own amounts. Empty names do not block a
+   save (same as Extra Support). A pool rename rewrites `kt_lines` and every
+   version snapshot as well.
 8. **Rounding (§5.4):** FT + BF day-based amounts (incl. half-day portions)
    are reconciled by **largest-remainder** so shares sum exactly to the site
    total — no phantom cents. OT and Extra Support round **independently** and

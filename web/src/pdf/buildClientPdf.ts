@@ -171,6 +171,28 @@ function supportTable(site: SummarySite): any {
   };
 }
 
+function ktTable(site: SummarySite): any {
+  return {
+    table: {
+      widths: ['*', 'auto', 70],
+      headerRows: 1,
+      body: [
+        [
+          headCell('KT session'),
+          headCell('Days'),
+          { text: 'Amount', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: GREEN_DARK },
+        ],
+        ...site.ktLines.map((l: any) => [
+          l.workerName,
+          String(l.days),
+          { text: money(l.amount, site.project.currency), alignment: 'right', ...CELL },
+        ]),
+      ],
+    },
+    layout: gridLayout(),
+  };
+}
+
 function otTable(site: SummarySite): any {
   return {
     table: {
@@ -231,6 +253,7 @@ function siteBlock(site: SummarySite): any {
     inner.push({ text: `Missed Coverage: ${site.missedCoverage}`, fontSize: 7.4, color: GREEN_DARK, margin: [0, 1.5, 0, 0] });
   }
   if (site.extraSupport.length > 0) inner.push(supportTable(site));
+  if (site.ktLines.length > 0) inner.push(ktTable(site));
   if (site.otLines.length > 0) inner.push(otTable(site));
   if (site.extraCosts !== null) {
     inner.push({ text: `Extra Costs: ${money(site.extraCosts, cur)}`, fontSize: 7.4, color: GREEN_DARK, margin: [0, 1.5, 0, 0] });

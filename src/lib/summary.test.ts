@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildClientSummary } from './summary';
 import { summaryToCsv } from './csv';
-import type { ClientRow, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, ProjectRow } from '../types';
+import type { ClientRow, EntryBfRow, ExtraSupportRow, KtLineRow, MonthlyEntryRow, OtLineRow, ProjectRow } from '../types';
 
 function project(over: Partial<ProjectRow> = {}): ProjectRow {
   return {
@@ -119,6 +119,31 @@ describe('buildClientSummary', () => {
     const s = buildClientSummary(client(), '2026-09', [{ project: project(), entry: entry(), bfs: [], extraSupport: support, otLines: [], dispatchLines: [] }]);
     expect(s.sites[0].extraSupport[0].amount).toBe(15_000); // default: half of 10_000
     expect(s.sites[0].extraSupport[1].amount).toBe(17_000); // override
+  });
+
+  it('bills KT session lines exactly like Extra Support, in their own section', () => {
+    const support: ExtraSupportRow[] = [
+      { id: 's1', entry_id: 'e1', worker_name: 'Zaka', days: 1, rate_minor: 10_000, half_day_rate_minor: 0, position: 0 },
+    ];
+    const kt: KtLineRow[] = [
+      { id: 'k1', entry_id: 'e1', worker_name: 'Ana', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 0, position: 0 },
+      { id: 'k2', entry_id: 'e1', worker_name: 'Rado', days: 1.5, rate_minor: 10_000, half_day_rate_minor: 7_000, position: 1 },
+    ];
+    const s = buildClientSummary(client(), '2026-09', [
+      { project: project(), entry: entry(), bfs: [], extraSupport: support, otLines: [], dispatchLines: [], ktLines: kt },
+    ]);
+    const site = s.sites[0];
+    // Same half-day rule as Extra Support: the trailing .5 day takes the
+    // line's half-day rate (default: half the line rate).
+    expect(site.ktLines[0].amount).toBe(15_000);
+    expect(site.ktLines[1].amount).toBe(17_000);
+    // Both kinds coexist, each in its own section.
+    expect(site.extraSupport).toHaveLength(1);
+    expect(site.ktLines).toHaveLength(2);
+    // Site total adds KT days at the line rate, on top of Extra Support.
+    expect(site.siteTotal).toBe(20 * 10_000 + 1 * 10_000 + 1.5 * 10_000 + 1.5 * 10_000);
+    expect(summaryToCsv(s)).toContain('KT session,Ana');
+    expect(summaryToCsv(s)).toContain('Extra Support,Zaka');
   });
 });
 

@@ -108,6 +108,18 @@ summaryRoutes.post('/preview', async (c) => {
         }));
       }
       const otList = Array.isArray(site.ot_lines) ? (site.ot_lines as Record<string, unknown>[]) : null;
+      const ktList = Array.isArray(site.kt_lines) ? (site.kt_lines as Record<string, unknown>[]) : null;
+      if (ktList) {
+        row.ktLines = ktList.map((l, i) => ({
+          id: `live-${i}`,
+          entry_id: e.id,
+          worker_name: s(l.worker_name, ''),
+          days: n(l.days, 0),
+          rate_minor: n(l.rate_minor, 0),
+          half_day_rate_minor: n(l.half_day_rate_minor, 0),
+          position: i,
+        }));
+      }
       if (otList) {
         row.otLines = otList.map((l, i) => ({
           id: `live-${i}`,

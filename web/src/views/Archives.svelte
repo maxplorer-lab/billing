@@ -178,6 +178,9 @@
         {#each openSnap.extra_support as l}
           <p>Support: {l.worker_name || '(unnamed)'} — {l.days} d × {money(l.rate_minor, openSnapshot.currency)}</p>
         {/each}
+        {#each openSnap.kt_lines ?? [] as l}
+          <p>KT session: {l.worker_name || '(unnamed)'} — {l.days} d × {money(l.rate_minor, openSnapshot.currency)}</p>
+        {/each}
         {#each openSnap.ot_lines as l}
           <p>
             OT: {l.worker_name || '(unnamed)'} — {l.ot_type} {l.quantity} × {l.multiplier}{l.rate_minor > 0
