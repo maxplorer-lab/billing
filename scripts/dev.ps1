@@ -19,6 +19,11 @@
 .PARAMETER Port
   Port for the local server. Default 8787 (the documented dev URL).
 
+.PARAMETER Ip
+  Address to bind. Default 0.0.0.0 - all interfaces - so other PCs on the same
+  network can open http://<this-pc-ip>:<Port>/. Use 127.0.0.1 to keep it
+  loopback-only.
+
 .PARAMETER Background
   Start the server hidden/detached instead of in its own visible window.
 
@@ -34,10 +39,13 @@
   .\scripts\dev.ps1 -Background
 .EXAMPLE
   .\scripts\dev.ps1 -Port 8788 -SkipMigrate
+.EXAMPLE
+  .\scripts\dev.ps1 -Ip 127.0.0.1
 #>
 [CmdletBinding()]
 param(
   [int]$Port = 8787,
+  [string]$Ip = '0.0.0.0',
   [switch]$Background,
   [switch]$SkipMigrate,
   [int]$TimeoutSeconds = 90
@@ -83,12 +91,26 @@ if (-not (Test-Path 'web/build/index.html')) {
 
 # --- 5. the server ---------------------------------------------------------
 $url = "http://127.0.0.1:$Port/"
+
+# LAN address other PCs should use (only meaningful when bound to 0.0.0.0).
+$lanIp = $null
+if ($Ip -eq '0.0.0.0') {
+  try {
+    $lanIp = (Get-NetIPConfiguration |
+      Where-Object { $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address } |
+      Select-Object -First 1).IPv4Address.IPAddress
+  } catch {
+    $lanIp = $null
+  }
+}
+# `npm run dev` already carries `--ip 0.0.0.0`; appending another --ip makes
+# wrangler refuse ("expects a single value"), so call wrangler directly here.
 Step "Starting wrangler dev on port $Port ..."
 if ($Background) {
-  $proc = Start-Process -FilePath 'npm.cmd' -ArgumentList 'run', 'dev', '--', '--port', "$Port" `
+  $proc = Start-Process -FilePath 'npx.cmd' -ArgumentList 'wrangler', 'dev', '--ip', $Ip, '--port', "$Port" `
     -WorkingDirectory $root -WindowStyle Hidden -PassThru
 } else {
-  $proc = Start-Process -FilePath 'npm.cmd' -ArgumentList 'run', 'dev', '--', '--port', "$Port" `
+  $proc = Start-Process -FilePath 'npx.cmd' -ArgumentList 'wrangler', 'dev', '--ip', $Ip, '--port', "$Port" `
     -WorkingDirectory $root -PassThru
 }
 
@@ -110,6 +132,7 @@ if ($ready) {
   Note "App       : $url"
   Note "First run : the app asks you to create the owner account"
   Note "Dev DB    : .wrangler/state (local D1), migrations applied"
+  if ($lanIp) { Note "LAN       : http://${lanIp}:$Port/   (other PCs on the same network)" }
   if ($proc) { Note "Stop it   : Stop-Process -Id $($proc.Id) -Force" }
 } else {
   Warn "No answer on $url within $TimeoutSeconds s - check the wrangler window for the real error."

@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --ip 0.0.0.0",
     "serve": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev.ps1",
+    "serve:linux": "bash scripts/dev.sh",
     "deploy": "wrangler deploy",
     "deploy:remote": "npm run build:all && wrangler d1 migrations apply billing-db --remote && wrangler deploy",
     "typecheck": "tsc --noEmit",
