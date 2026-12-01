@@ -50,7 +50,15 @@ export class PresenceDO {
     att.lastSeen = Date.now();
     ws.serializeAttachment(att);
     if (typeof message === 'string' && message === 'hb') {
-      ws.send(JSON.stringify({ type: 'hb' }));
+      // A hibernated socket can close between the message arriving and this
+      // reply: a bare send() then throws "WebSocket send() after close()" as an
+      // uncaught error. There is nobody left to hear the ack, so swallow it —
+      // the close handler re-broadcasts the room without this client.
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'hb' }));
+      } catch {
+        // socket already gone
+      }
     }
   }
 
