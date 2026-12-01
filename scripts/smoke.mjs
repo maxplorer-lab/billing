@@ -142,13 +142,13 @@ const saved = await api('PUT', '/api/entries', {
     ft_leave: 2,
     ft_name: anaName,
     show_missed_coverage: true, // §3 toggle: MC line visible on the export
-    extra_costs_minor: 1500,
+    additional_costs: [{ label: 'Transport', unit_minor: 1500 }], // no qty → 1
     notes: 'Smoke run',
     bfs: [
       { name: radoName, days_worked: 2 },
       { name: 'New Tech', days_worked: 1 },
     ],
-    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
+    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }], // no multiplier → 1
     kt_lines: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
     // §2.4: one line with an explicit OT rate, one without (→ 0 = site default).
     ot_lines: [
@@ -194,6 +194,25 @@ check(
   JSON.stringify({ kt: afterV1.json?.ktLines, support: afterV1.json?.extraSupport }),
 );
 
+// §2.5: a support line saved without a multiplier comes back as a plain line.
+check(
+  'Extra Support multiplier defaults to 1 (never 0)',
+  afterV1.json?.extraSupport?.[0]?.multiplier === 1,
+  JSON.stringify(afterV1.json?.extraSupport),
+);
+
+// Additional Costs are LINES: several per month, each with its own label, and
+// the legacy single amount must never be used as a billing source again.
+check(
+  'Additional Costs line round-trips with its label',
+  afterV1.json?.additionalCosts?.length === 1 &&
+    afterV1.json?.additionalCosts?.[0]?.label === 'Transport' &&
+    afterV1.json?.additionalCosts?.[0]?.unit_minor === 1500 &&
+    afterV1.json?.additionalCosts?.[0]?.qty === 1 &&
+    afterV1.json?.entry?.extra_costs_minor === 0,
+  JSON.stringify({ lines: afterV1.json?.additionalCosts, legacy: afterV1.json?.entry?.extra_costs_minor }),
+);
+
 // ── Explicit new-version save → v2 ──
 const savedV2 = await api('PUT', '/api/entries', {
   project_id: projectId,
@@ -208,13 +227,16 @@ const savedV2 = await api('PUT', '/api/entries', {
     ft_leave: 2,
     ft_name: anaName,
     show_missed_coverage: false, // default: hidden from the export
-    extra_costs_minor: 1500,
+    additional_costs: [
+      { label: 'Transport', unit_minor: 4000, qty: 4 },
+      { label: 'Materials', unit_minor: 2500 },
+    ],
     notes: 'Smoke run v2',
     bfs: [
       { name: radoName, days_worked: 2 },
       { name: 'New Tech', days_worked: 1 },
     ],
-    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }],
+    extra_support: [{ worker_name: anaName, days: 1, rate_minor: 10000 }], // no multiplier → 1
     kt_lines: [{ worker_name: anaName, days: 2, rate_minor: 10000 }],
     ot_lines: [
       { worker_name: radoName, ot_type: 'hourly', quantity: 5, multiplier: 1.5, rate_minor: 12500, amount_minor: 18750 },

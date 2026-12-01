@@ -35,6 +35,13 @@
   let openSnapshot = $state<{ title: string; currency: string; v: number; detail: VersionDetail } | null>(null);
   let openSnap = $derived(openSnapshot?.detail.snapshot ?? null);
 
+  /** Snapshot cost line: unit price × qty, reading the pre-0013 amount_minor/multiplier keys too. */
+  function snapCost(l: { unit_minor?: number; qty?: number; amount_minor?: number; multiplier?: number }) {
+    const unit = l.unit_minor ?? l.amount_minor ?? 0;
+    const qty = l.qty ?? l.multiplier ?? 1;
+    return { unit, qty, amount: Math.round(unit * qty) };
+  }
+
   onMount(async () => {
     try {
       clients = (await api.clients()).clients;
@@ -176,7 +183,7 @@
           <p>BF: {b.name || '(unnamed)'} — {b.days_worked} days</p>
         {/each}
         {#each openSnap.extra_support as l}
-          <p>Support: {l.worker_name || '(unnamed)'} — {l.days} d × {money(l.rate_minor, openSnapshot.currency)}</p>
+          <p>Support: {l.worker_name || '(unnamed)'} — {l.days} d{(l.multiplier ?? 1) !== 1 ? ' × ' + l.multiplier : ''} × {money(l.rate_minor, openSnapshot.currency)}</p>
         {/each}
         {#each openSnap.kt_lines ?? [] as l}
           <p>KT session: {l.worker_name || '(unnamed)'} — {l.days} d × {money(l.rate_minor, openSnapshot.currency)}</p>
@@ -188,7 +195,11 @@
               : ''} = {money(l.amount_minor, openSnapshot.currency)}
           </p>
         {/each}
-        {#if openSnap.extra_costs_minor > 0}<p>Extra costs: {money(openSnap.extra_costs_minor, openSnapshot.currency)}</p>{/if}
+        {#each openSnap.additional_costs ?? [] as l}
+          {@const c = snapCost(l)}
+          <p>Additional cost: {l.label || '(no description)'} — {money(c.unit, openSnapshot.currency)} × {c.qty} = {money(c.amount, openSnapshot.currency)}</p>
+        {/each}
+        {#if (openSnap.extra_costs_minor ?? 0) > 0}<p>Additional cost (pre-0010 single amount): {money(openSnap.extra_costs_minor ?? 0, openSnapshot.currency)}</p>{/if}
         {#if openSnap.notes}<p>Notes: {openSnap.notes}</p>{/if}
       {/if}
     </div>

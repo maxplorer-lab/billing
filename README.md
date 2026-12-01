@@ -19,7 +19,7 @@ client-facing **PDF and CSV exports** — all on the Cloudflare Workers free tie
   site is only linked to workers, and each month is a list of **worker + days +
   optional note** lines (e.g. ticket numbers). Unlike fixed Daily, a month may
   hold 30 days or none over three months; billing is Σ days × the daily rate,
-  with the other sections (Extra Support, OT, Extra Costs, Notes) unchanged.
+  with the other sections (Extra Support, OT, Additional Costs, Notes) unchanged.
 - **Workers pool** — onboarded staff with a 2-letter country code each; the
   site's pickers list only workers from the site's own country. Retire a
   worker instead of deleting once they're assigned anywhere — the register is
@@ -101,7 +101,46 @@ applies pending local D1 migrations, builds the SPA when `web/build` is absent,
 starts `wrangler dev`, then **polls until the app actually answers 200** before
 printing the URL. Useful flags: `-Background` (detached, quiet),
 `-Port 8788`, `-SkipMigrate` (fast restarts). `scripts\dev.cmd` is the same
-thing for double-clicking.
+thing for double-clicking. It prints the LAN URL as well.
+
+### Linux / macOS
+
+`scripts/dev.sh` is the same launcher in plain bash — it needs nothing but
+Node 20+ and npm (no PowerShell, no curl; the readiness poll uses Node's
+`fetch`):
+
+```bash
+cd billing
+bash scripts/dev.sh                   # → http://127.0.0.1:8787   (or: npm run serve:linux)
+```
+
+Same steps, same order: dependencies (root + `web/`), a `.dev.vars` with a
+random `JWT_SECRET` when one is missing, local D1 migrations, the SPA build
+when `web/build` is absent, then `wrangler dev`, polled until it answers 200.
+Flags are the long GNU style: `--port 8788`, `--ip 127.0.0.1` (loopback only),
+`--skip-migrate` (fast restarts), `--background` (detached; logs to
+`.wrangler/dev-server.log`, pid in `.wrangler/dev-server.pid`). Run it in the
+foreground and **Ctrl+C** stops the server with it. For LAN access on a Linux
+host, open the port once: `sudo ufw allow 8787/tcp`.
+
+### Reaching it from another PC
+
+`npm run dev` (and the launcher) bind `0.0.0.0`, so any machine on the same
+network opens `http://<this-pc-ip>:8787/` — run `ipconfig` for the IPv4 address,
+or read the `LAN` line the launcher prints. Nothing else needs configuring
+except, once, the Windows firewall: accept the "allow Node.js on private
+networks" prompt, or add the rule from an elevated PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "billing dev 8787" -Direction Inbound `\
+  -Protocol TCP -LocalPort 8787 -Action Allow
+```
+
+The API and the SPA share one origin, so there is no CORS or proxy to set up,
+and the session cookie is deliberately **not** `Secure` — login works over plain
+http on the LAN. That is safe here because the app is a LAN/desktop tool and is
+never published to the internet. Keep it loopback-only when you do not need LAN
+access: `npm run serve -- -Ip 127.0.0.1`.
 
 The individual steps, if you prefer them:
 
@@ -111,7 +150,7 @@ cd web; npm install; cd ..
 npm run web:build                     # web/build must exist before wrangler dev
 copy .dev.vars.example .dev.vars      # then set any random JWT_SECRET
 npm run db:migrate:local              # applies migrations/ to the local D1
-npm run dev                           # → http://127.0.0.1:8787
+npm run dev                           # → http://127.0.0.1:8787 (binds 0.0.0.0: LAN too)
 ```
 
 First run shows the **setup screen** — the account created there is the owner
@@ -176,6 +215,7 @@ web/src/app.css           brand palette vars + base styling
 scripts/smoke.mjs         51-check end-to-end API smoke suite
 scripts/dev.ps1           one-command local server (npm run serve)
 scripts/dev.cmd           double-clickable wrapper for dev.ps1
+scripts/dev.sh            same launcher for Linux/macOS (npm run serve:linux)
 ```
 
 ## Interpretation decisions (documented deviations/clarifications)
@@ -186,11 +226,15 @@ scripts/dev.cmd           double-clickable wrapper for dev.ps1
 | Auto-calc | Monthly sites: FT Days Worked + Missed Coverage **always recompute** on every upstream change, overriding earlier manual edits (an override holds until the next upstream change). Daily sites: suggestions only. Auto cells blue > 0; Missed Coverage red > 0. |
 | Leave → BF | Exactly **one** automation line, ever. Its days re-sync to Leave on **every** Leave edit (over manual edits); deleting it lets the next Leave edit recreate it. |
 | Rate changes | An entry snapshots billing type + rate when first created; later project edits touch only future months (spec §2.2) unless **Apply backwards** is used, which opens a month picker listing the site's saved months (all ticked by default) and pushes the change into only those ticked — ticking nothing applies nothing. |
-| Dispatch | A third billing type for on-request work paid daily: **no main/FT worker**, a per-site worker link list, and a month of **worker + days + note** lines (an empty worker name blocks save/export, like a BF line). Billing = Σ days × the daily rate (+ Extra Support days at the same rate) + Extra Costs + OT; a month may hold 30 days or none. |
+| Dispatch | A third billing type for on-request work paid daily: **no main/FT worker**, a per-site worker link list, and a month of **worker + days + note** lines (an empty worker name blocks save/export, like a BF line). Billing = Σ days × the daily rate (+ Extra Support days at the same rate) + Additional Costs + OT; a month may hold 30 days or none. |
 | OT rate | Every OT line carries its own per-unit rate (per day for Daily, per hour for Hourly); empty = the site default, shown as the box's placeholder — the site's monthly rate for Daily, an eighth of it for Hourly. Amount = rate × quantity × multiplier, and an Hourly line over 4 h bills one full day (8 rates). Quantity takes fractions — `0.5 h` prices at half the hourly rate, on new and saved lines alike. A user-typed amount still wins. |
 | Workers list | Retired workers are hidden unless "Show retired (n)" is ticked, and are never offered in assignment pickers — an existing assignment is still shown so a site editor can never silently drop one. Sortable by any column, searchable by name/city/country/source. |
 | Renaming a worker | **System-wide, including previous months**: the pool row, every saved month's FT/BF/Extra Support/OT names and every saved version snapshot are rewritten together, and the register reports what moved (`12 months, 3 BF lines, 1 Extra Support line, 2 OT lines, 9 versions`). Exact-name matching only — `Ana` never rewrites `Anabel`; site assignments follow by id. |
-| OT amounts | User-typed amount wins; the auto-default fills until the user types an amount and keeps following Hours/rate/multiplier otherwise — reopening a saved month re-arms it for lines whose stored figure equals the default (shown blue), while a hand-typed figure stays pinned. The OT rate factor column/field is always the word **Multiplier** (`Type · Qty · Multiplier · Amount` on screen and in the PDF, `OT Multiplier` in the CSV) — never a bare `×` — with the cell value rendered as a factor, `×1.5`; 1 = plain rate, 1.5 = time and a half, 2 = double time. Hourly qty > 4 h defaults to one full day × multiplier. |
+| OT amounts | User-typed amount wins; the auto-default fills until the user types an amount and keeps following Hours/rate/multiplier otherwise — reopening a saved month re-arms it for lines whose stored figure equals the default (shown blue), while a hand-typed figure stays pinned. The OT rate factor column/field is always the word **Multiplier** (`Type · Rate · Qty · Multiplier · Amount` on screen and in the PDF, `Multiplier` in the CSV) — never a bare `×` — with the cell value rendered as a factor, `×1.5`; 1 = plain rate, 1.5 = time and a half, 2 = double time. Hourly qty > 4 h defaults to one full day × multiplier. |
+| Extra Support multiplier | Every Extra Support line carries a **Multiplier** (default 1, editable, fractions allowed) and bills `days × rate × multiplier` — "15 days of transport at €50" is 15 × 50, two technicians for five days is 5 × 50 × 2. On Daily and Dispatch sites the factor also scales the day count billed at the site's daily rate. The column appears on screen, in the PDF and in the CSV **only when a line actually uses a factor other than 1**; KT session lines deliberately have none. |
+| Extra Support day rate | An exported Extra Support line shows its own **Day Rate** column whenever its rate differs from the site's daily equivalent (15 days at €250 reads as *15 days · €250.00 · €3,750.00*), in the summary, the PDF and in the CSV's **Rate** column. Lines priced at the daily equivalent keep the compact table. |
+| OT rate in exports | Every OT row shows the **applicable rate** — the line's own per-day/per-hour rate, or the site default when it was left empty — so *Type · Rate · Qty · Multiplier · Amount* (*Daily · 400.00 · 2 · ×1 · 800.00*) can be checked by the client. Same columns in the CSV (*Rate*). |
+| Additional Costs | Each line is a description + **unit price** + **qty**, billing *unit × qty* (€40 per day for 4 days = 160.00). Unit, Qty and Amount are always shown — on screen, in the PDF and in the CSV — so the amount is never a bare figure. |
 | Missed Coverage | Clamped ≥ 0 on save (decision 6); suggestion = WorkDays − PH − Leave − ΣBF days. |
 | Frozen months | Derived from the month key vs UTC now — no cron, no stored flag. |
 | Archive | A flag on a version row; multiple archived versions per month coexist. |

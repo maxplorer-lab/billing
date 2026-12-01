@@ -1,0 +1,11 @@
+-- Additional Costs multiplier.
+--
+-- A cost line used to bill its amount once. The multiplier repeats it, so one
+-- line can express "transport for two vans" (amount × 2) without duplicating
+-- the description. Default 1 keeps every existing line priced exactly as it
+-- was, so this is purely additive — no table rebuild, no data rewrite.
+--
+-- Note: the factor scales the amount only. A cost line is never per-day, so it
+-- never touches the FT/BF day pool or the Daily/Dispatch day count the way an
+-- Extra Support multiplier does (see 0011_extra_support_multiplier.sql).
+ALTER TABLE additional_cost_lines ADD COLUMN multiplier REAL NOT NULL DEFAULT 1;

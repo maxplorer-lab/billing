@@ -66,11 +66,15 @@ async function setSessionCookie(
     { uid, username, role, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS },
     c.env.JWT_SECRET,
   );
+  // Not Secure on purpose: this app is served over plain http on the office
+  // LAN (http://192.168.x.x:8787), where a Secure cookie is silently dropped
+  // by the browser and every later request comes back 401. It is never exposed
+  // to the public internet, so the LAN is the whole threat model.
   setCookie(c, SESSION_COOKIE, token, {
     path: '/',
     httpOnly: true,
     sameSite: 'Lax',
-    secure: true,
+    secure: false,
     maxAge: SESSION_TTL_SECONDS,
   });
 }

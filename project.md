@@ -67,7 +67,7 @@ Belongs to exactly one Client.
 - Full-time (FT) worker — selected from the Workers Pool; the current default / permanent FT for this site. **Dispatch sites have no FT worker** (see below).
 - **Assigned Workers list** — a project-specific list of workers who may be selected as BFs for this site. Candidates are drawn from the Workers Pool, filtered to workers whose country matches the project's country. Adding a worker to this list is always a manual, per-project action — being in the global pool never implies being assigned to a site.
 
-**Dispatch sites (on request only, paid daily).** A dispatch site is worked only when the client asks: unlike a fixed Daily contract, a month may hold 30 days or none at all over three months. It has **no full-time worker** — the site is simply **linked to workers** (the same per-site worker list, freed of the main/BF split), and each month records dispatch lines (see §3). Everything else — versioning, the freeze window, Extra Support, OT, Extra Costs, Notes, and the PDF/CSV exports — behaves exactly as it does for any other site.
+**Dispatch sites (on request only, paid daily).** A dispatch site is worked only when the client asks: unlike a fixed Daily contract, a month may hold 30 days or none at all over three months. It has **no full-time worker** — the site is simply **linked to workers** (the same per-site worker list, freed of the main/BF split), and each month records dispatch lines (see §3). Everything else — versioning, the freeze window, Extra Support, OT, Additional Costs, Notes, and the PDF/CSV exports — behaves exactly as it does for any other site.
 
 **Important**
 - The same pool worker can be assigned to multiple projects, but each assignment is a separate manual action.
@@ -91,17 +91,17 @@ Both the Dashboard entry and every export show a short header line under the sit
 |-------|-----------|
 | Month | Selected by user. Displayed in short form (e.g. `SEP 2026`). Defaults to current month − 1 on open. |
 | Work Days | Auto-calculated as number of Mon–Fri in the month. Still editable. Changing this value updates the suggestions for FT Days Worked and Missed Coverage. |
-| Public Holidays (PH) | Integer. Paid only to the FT worker. Never applies to BFs. In the **dashboard form**, the PH textbox (and its FT PH chip) carries a red edge + tint whenever PH > 0 — the same cost-signal treatment as Extra Costs and unpaid Leave; purely an on-screen flag, exports always render PH as a normal workers-table column. |
+| Public Holidays (PH) | Integer. Paid only to the FT worker. Never applies to BFs. In the **dashboard form**, the PH textbox (and its FT PH chip) carries a red edge + tint whenever PH > 0 — the same cost-signal treatment as Additional Costs and unpaid Leave; purely an on-screen flag, exports always render PH as a normal workers-table column. |
 | FT Days Worked | Suggested value: `Work Days − PH − Leave`. Accepts half-day increments (e.g. `6.5`). Fully editable. |
-| FT Leave | Unpaid. Triggers the Leave → BF automation (§4). In the dashboard form it carries the same red cost-signal edge as PH when > 0. |
+| FT Leave | Unpaid. Accepts half-day increments (e.g. `0.5`) — a half leave day syncs a 0.5-day BF line, priced at the half-day rate. Triggers the Leave → BF automation (§4). In the dashboard form it carries the same red cost-signal edge as PH when > 0. |
 | FT Public Holidays | Always equals the month-level PH value (paid to FT). |
-| Missed Coverage | Days nobody was on site. Suggested value: `Work Days − PH − FT Days Worked − Σ(BF Days Worked)`, clamped at 0. Fully editable. **Hidden on export when 0; when > 0 it is still hidden by default** — a subtle unchecked “show on export” checkbox sits next to the field, and only a ticked checkbox makes the line appear on exports. The billed amount is identical either way. |
+| Missed Coverage | Days nobody was on site. Suggested value: `Work Days − PH − FT Days Worked − Σ(BF Days Worked)`, clamped at 0. Accepts half-day increments (`0.5`). Fully editable. **Hidden on export when 0; when > 0 it is still hidden by default** — a subtle unchecked “show on export” checkbox sits next to the field, and only a ticked checkbox makes the line appear on exports. The billed amount is identical either way. |
 | BFs | Dynamic list. Days accept half-day increments. See detailed behaviour in §4. |
 | Dispatch days | **Dispatch sites only.** A dynamic list replacing the FT/BF day pool. Each line is a **worker** (dropdown: the site's linked workers + the usual "+ Other / New tech…" free-text escape), a **number of days** (0.5 steps allowed), and an optional **per-line note** (e.g. a ticket number). Lines are billed at the project's daily rate; a month may hold many lines/days or none. Each line has a bin icon; an empty worker name blocks Save and Export (same rule as a BF line). |
-| Extra Support lines | Optional, multiple. Worker (dropdown: the site's **main worker + assigned BFs**, same list as OT) + days (half-day increments allowed) + rate (defaults to the internal daily equivalent, editable). Each line has a bin icon. |
+| Extra Support lines | Optional, multiple. Worker (dropdown: the site's **main worker + assigned BFs**, same list as OT) + days (half-day increments allowed) + rate (defaults to the internal daily equivalent, editable) + **Multiplier** (defaults to 1; the line bills days × rate × multiplier, so "15 days at €50" is 15 × 50 and two technicians for five days is 5 × 50 × 2). Each line has a bin icon. Exports show the line's own **Day Rate** whenever it differs from the site's daily equivalent, so the amount can always be checked. |
 | KT session lines | Optional, multiple — billed **exactly like Extra Support** (same worker dropdown, days at 0.5 steps, rate, half-day rate, bin icon) but held as a **separate list and section**, with its own lines, its own amount column and its own export table. A month shows Extra Support and KT session side by side; the two never merge. |
-| Overtime (OT) lines | Optional, multiple. Worker (same dropdown: main worker + assigned BFs) + type (Daily/Hourly) + quantity + **OT rate** + **Multiplier**. The OT rate is the amount billed per unit — per **day** for a Daily line, per **hour** for an Hourly line — and *empty* means "use the site default": the daily equivalent, or an eighth of it per hour. Typing a value overrides it for that line only. Amount defaults to OT rate × quantity × multiplier (an Hourly line over 4 h still bills one full day = 8 hourly rates) and keeps following those inputs — **fractional quantities are allowed**, so 0.5 h re-prices to half the hourly rate, on a freshly added line and on a reopened saved one alike. A typed amount always wins: once you type your own figure that line stops following its inputs. On load, a line whose stored amount equals the formula stays auto (blue in the form); one whose stored amount differs was typed on purpose and is never rewritten by a later Hours/rate/multiplier change. The multiplier is the OT rate factor — `1` = plain rate, `1.5` = time and a half, `2` = double time — and is **labelled explicitly everywhere** — the column/field is always the word `Multiplier` (dashboard field under the *Overtime (OT)* heading with a hint line; `Type · Qty · Multiplier · Amount` on the on-screen site card and in the PDF; `OT Multiplier` in the CSV), never a bare `×`. The **value** is rendered as a factor, `×1.5`. The amount defaults to quantity × rate × multiplier. > 4 hours = 1 full day of OT. Each line has a bin icon. |
-| Extra Costs | Site-level amount (e.g. transport). Shown only when > 0, in a red box. |
+| Overtime (OT) lines | Optional, multiple. Worker (same dropdown: main worker + assigned BFs) + type (Daily/Hourly) + quantity + **OT rate** + **Multiplier**. The OT rate is the amount billed per unit — per **day** for a Daily line, per **hour** for an Hourly line — and *empty* means "use the site default": the daily equivalent, or an eighth of it per hour. Typing a value overrides it for that line only. Amount defaults to OT rate × quantity × multiplier (an Hourly line over 4 h still bills one full day = 8 hourly rates) and keeps following those inputs — **fractional quantities are allowed**, so 0.5 h re-prices to half the hourly rate, on a freshly added line and on a reopened saved one alike. A typed amount always wins: once you type your own figure that line stops following its inputs. On load, a line whose stored amount equals the formula stays auto (blue in the form); one whose stored amount differs was typed on purpose and is never rewritten by a later Hours/rate/multiplier change. The multiplier is the OT rate factor — `1` = plain rate, `1.5` = time and a half, `2` = double time — and is **labelled explicitly everywhere** — the column/field is always the word `Multiplier` (dashboard field under the *Overtime (OT)* heading with a hint line; `Type · Rate · Qty · Multiplier · Amount` on the on-screen site card and in the PDF; `Multiplier` in the CSV), never a bare `×`. The **value** is rendered as a factor, `×1.5`. The amount defaults to quantity × rate × multiplier. > 4 hours = 1 full day of OT. Each line has a bin icon. Exports always show the line's **applicable rate** — its own rate, or the site default when the box was left empty — next to Type and Qty, so `Daily · 400.00 · 2 · ×1 · 800.00` adds up on its face. |
+| Additional Costs | One or more site-level cost **lines**, each a short description (e.g. transport, materials), a **unit price** and a **qty** (default 1, migration 0013 renamed the columns to `unit_minor`/`qty`). The line bills `unit × qty` — €40 per day for 4 days reads **Unit 40.00 · Qty 4 · Amount 160.00**, and the qty repeats a cost (two vans, one line) but never makes it per-day and never touches the day pool. Shown only when at least one line carries a unit price, in a red section, with all three columns (Unit, Qty, Amount) on screen, in the PDF and in the CSV. Stored in `additional_cost_lines`; the old single "Extra Costs" amount (migration 0010) becomes one untitled line. |
 | Notes | Free text. |
 | Version | See §7.7 for when a new version is created. |
 
@@ -113,7 +113,7 @@ Both the Dashboard entry and every export show a short header line under the sit
 - The live dashboard renders an export-shaped worker table (Worker · Role · Days · Leave · PH · Billable) with a running total, always reflecting the current in-progress edit state — no save required to see it.
 
 **Half-day support**
-- Any Days field (FT Days Worked, each BF line's Days Worked, Extra Support days) accepts increments of `0.5`.
+- Any Days field (FT Days Worked, each BF line's Days Worked, FT Leave, Missed Coverage, Extra Support and KT session days) accepts increments of `0.5`. A half leave day therefore produces a 0.5-day BF line, and a half day of Missed Coverage bills as half a day.
 - The whole-number portion of the value is billed/paid at the normal full rate for that context (Daily Equivalent for monthly sites, the explicit Daily Rate for daily sites, or the line's own rate for an Extra Support line).
 - The trailing `.5`, if present, is billed/paid at a **Half Day Rate**, one per line, defaulting to **half of that line's applicable full rate** when left at 0. Setting it to a value **> 0** overrides the default; the UI then shows **"Half day rate: {value}"** next to the line, and calculations use that override for the half-day portion instead of the computed half.
 
@@ -170,16 +170,16 @@ These formulas are used by the application logic. **They must never appear on an
 (Work Days − Missed Coverage) × Daily Equivalent
 + sum of all Extra Support lines
 + sum of all KT session lines
-+ Extra Costs
++ Additional Costs
 + sum of all OT amounts
 ```
-**Daily** sites bill the days actually worked (FT days + BF days + Extra Support days + KT session days) × the daily rate, plus Extra Costs and OT.
+**Daily** sites bill the days actually worked (FT days + BF days + Extra Support days + KT session days) × the daily rate, plus Additional Costs and OT.
 
 **Dispatch** sites bill every dispatched day at the project's daily rate:
 ```
 Σ(dispatch line days) × Daily Rate
 + Extra Support and KT session days, if any, at the same daily rate
-+ Extra Costs
++ Additional Costs
 + sum of all OT amounts
 ```
 There is **no penalty** for high Missed Coverage. The client simply pays for the service that was completed.
@@ -245,7 +245,7 @@ Desktop-only throughout — no mobile-responsive treatment.
    - BF name = dropdown of the project's Assigned Workers + "+ Other / New Worker…" free-text option
    - Leave creates and continually re-syncs at most one auto BF line (§4)
    - Every BF / Extra Support / OT line has a bin icon
-   - Extra Costs box turns red when > 0
+   - Additional Costs lines (description + amount, any number); the section turns red as soon as one line carries an amount
    - Save is blocked while any BF name is empty
    - Export is blocked while any BF name is empty
    - Live-editing indicator (via the project's Durable Object) when another user is currently editing the same project/month
@@ -287,7 +287,7 @@ The Client Summary view and the generated PDF / CSV are the only client-facing d
   - Extra Support table (only if lines exist)
   - KT session table (only if lines exist)
   - Overtime table (only if lines exist)
-  - Extra Costs (only if > 0)
+  - Additional Costs table (only when at least one line carries an amount) — Description · Amount
   - Notes (only if present)
   - Site total, labelled with the site's own name — e.g. **"Milan total"**, not the generic "Site total"
 - **Grand Total for the entire client** appears **only once**, at the very bottom of the **last page**. Never repeated on intermediate pages. No per-page subtotals or page summaries.
@@ -295,7 +295,7 @@ The Client Summary view and the generated PDF / CSV are the only client-facing d
 ### 8.2 What MUST NEVER appear on any export
 - Daily Equivalent value or label
 - Any calculation formula or intermediate expression
-- Empty sections (no BF → discreet note or omit; no OT → omit; Missed Coverage → hidden unless the month's show-on-export toggle is on, and always hidden when 0; no Extra Costs / Notes → omit)
+- Empty sections (no BF → discreet note or omit; no OT → omit; Missed Coverage → hidden unless the month's show-on-export toggle is on, and always hidden when 0; no Additional Costs / Notes → omit)
 - BF lines that still have an empty name (export is blocked)
 - Per-page totals, running totals, or page summaries of any kind
 
@@ -353,8 +353,8 @@ The Client Summary view and the generated PDF / CSV are the only client-facing d
 | Platform | Cloudflare Workers project (Workers + D1 + Durable Objects), free tier, desktop-only |
 | Scale | Unlimited clients, projects, monthly entries |
 | Billing types | Monthly, Daily, or **Dispatch** (on-request, paid daily) |
-| Dispatch sites | A site can be set to on-request only, paid daily. Unlike fixed Daily the day count is irregular — a month may hold 30 days or none over three months. There is **no main/FT worker**: the site is only linked to workers, and each month is a list of dispatch lines (**worker + days + optional note**, e.g. a ticket number). FT/Leave/BF/Missed Coverage are absent; Extra Support, OT, Extra Costs, Notes and every export behave as usual |
-| Dispatch billing | `Σ(dispatch line days) × the project's daily rate` (+ Extra Support days at the same rate, Extra Costs, OT). No FT/BF day pool, no Missed Coverage |
+| Dispatch sites | A site can be set to on-request only, paid daily. Unlike fixed Daily the day count is irregular — a month may hold 30 days or none over three months. There is **no main/FT worker**: the site is only linked to workers, and each month is a list of dispatch lines (**worker + days + optional note**, e.g. a ticket number). FT/Leave/BF/Missed Coverage are absent; Extra Support, OT, Additional Costs, Notes and every export behave as usual |
+| Dispatch billing | `Σ(dispatch line days) × the project's daily rate` (+ Extra Support days at the same rate, Additional Costs, OT). No FT/BF day pool, no Missed Coverage |
 | Dispatch worker names | Snapshotted per month like every other line (`dispatch_lines.worker_name` plus each saved version's JSON), so a pool rename rewrites them too |
 | Company name | Set in Settings; appears on export headers |
 | Workers | System-wide pool (onboarding) is separate from each project's Assigned Workers list (per-project, manual, filtered by country) |
@@ -363,21 +363,21 @@ The Client Summary view and the generated PDF / CSV are the only client-facing d
 | Extra Support / OT name source | Same dropdown UX as BF lines, but the candidate list is the **main worker + assigned BFs** (an FT can log OT or support on their own site); "+ Other / New tech…" free-text available |
 | FT / rate / billing changes | Not retroactive by default; the "Apply backwards" control can force it into any chosen subset of the site's saved months, for testing/correction |
 | Worker names in monthly entries | Stored per month as a snapshot; default from Project, then editable |
-| Fresh-month defaults | Opening a new month always starts from zero: PH 0, Leave 0, FT Days 0, Missed Coverage 0, Extra Costs 0, no BF/Support/OT lines. **Nothing is ever copied from the previous month** — only Work Days (from the calendar) and the site's current FT name default in. Guaranteed by `ensureEntry` and locked by a dedicated smoke check |
+| Fresh-month defaults | Opening a new month always starts from zero: PH 0, Leave 0, FT Days 0, Missed Coverage 0, no BF / Support / KT / OT / Additional Costs lines. **Nothing is ever copied from the previous month** — only Work Days and the site's current FT name default in. Work Days comes from the calendar (Mon–Fri) for **Monthly** sites, but a **Daily** site starts at **0**: it bills only the days actually worked, so the operator types that month's count instead of inheriting a full month. Guaranteed by `ensureEntry` and locked by a dedicated smoke check |
 | Leave → BF | Creates one BF line, **only once** (re-created if deleted); days always re-sync to the current Leave value on every Leave edit, overriding any manual edit made since the last sync — Leave changes never stack additional lines |
 | Empty BF name | Blocks both Save and Export |
 | Removing a BF | Automatically increments Missed Coverage by that BF's days |
 | Extra/OT on deleted BF | Keeps the old name; line remains editable |
 | Renaming a worker in the pool | **System-wide by design, including previous months.** Saving a month copies the name (`monthly_entries.ft_name`, `entry_bfs.name`, `extra_support_lines.worker_name`, `ot_lines.worker_name`, plus the `entry_versions.snapshot` JSON), so the rename rewrites all of those copies in one batch-for-pool-plus-lines pass and then rewrites every version snapshot holding the old name — on screen the register reports what moved (`12 months, 3 BF lines, 1 Extra Support line, 2 OT lines, 9 versions`). Matching is by exact whole-field value (`Ana` never rewrites `Anabel`); site assignments reference the worker by id and follow automatically. Renaming a **site** needs no sweep at all — `projects.name` is joined live |
 | Renaming a site | Nothing to propagate — the site name is **single-sourced** in `projects.name` and joined live by every month, export and archive, so a rename shows everywhere at once |
-| OT rate | Each line stores its own per-unit rate (`ot_lines.rate_minor`); `0` = "use the default" (daily equivalent, or its 1/8 share per hour), mirroring the half-day-rate convention. The stored `amount_minor` stays the billed figure; the rate only drives the dashboard's auto-amount. An explicit rate on an Hourly line over 4 h still means one full day (8 × the rate). |
+| OT rate | Each line stores its own per-unit rate (`ot_lines.rate_minor`); `0` = "use the default" (daily equivalent, or its 1/8 share per hour), mirroring the half-day-rate convention. The stored `amount_minor` stays the billed figure; the rate only drives the dashboard's auto-amount. Every export prints the **applicable rate** — the line's own, or that default when the box was left empty — in the OT table's `Rate` column (CSV `Rate`), so an OT row always shows Type, Rate, Qty, Multiplier and Amount. An explicit rate on an Hourly line over 4 h still means one full day (8 × the rate). |
 | OT quantity & amount defaulting | Quantity is a fraction-capable number (days for Daily, hours for Hourly) — `0.5 h` is a first-class line and prices at half the hourly rate. Reopening a saved month re-arms the defaulting for lines whose stored amount equals the formula (`otAmountIsAuto`), so changing Hours/rate/multiplier re-prices them; a stored figure that differs from the formula was typed on purpose and stays pinned. A blank amount is always auto. |
 | Workers list | Retired workers are **hidden by default** behind a "Show retired (n)" toggle and are never offered in assignment pickers — but an existing assignment is always still shown, so opening a site editor can never silently drop a retired worker. The register is searchable and sortable by any column. |
-| OT multiplier label | The OT rate factor column/field is always the word **Multiplier** — dashboard form (with the `1 / 1.5 / 2` hint), on-screen site card and PDF table (`Type · Qty · Multiplier · Amount`), CSV (`OT Multiplier`) — never a bare `×`; the cell **value** renders as a factor, `×1.5` |
+| OT multiplier label | The OT rate factor column/field is always the word **Multiplier** — dashboard form (with the `1 / 1.5 / 2` hint), on-screen site card and PDF table (`Type · Rate · Qty · Multiplier · Amount`), CSV (`Multiplier`) — never a bare `×`; the cell **value** renders as a factor, `×1.5` |
 | Line deletion | Every BF, Extra Support and OT line has a bin icon |
 | Missed Coverage | `Work Days − PH − FT Days Worked − Σ(BF Days)`, clamped at 0; still editable; **hidden on export unless the month's "show on export" checkbox is ticked (default off)**; no penalty for high values |
 | Auto-apply & colour | Monthly sites auto-apply FT Days Worked / Missed Coverage live on every upstream change (overriding earlier edits); Daily sites show suggestions only; auto cells are blue when > 0, Missed Coverage red when > 0 |
-| Extra Costs | Shown only if > 0; displayed in a red box when > 0 |
+| Additional Costs | Any number of described lines per month (description + amount, face value, never per day); shown only when at least one line carries an amount, in a red section |
 | Half-day support | Days fields accept 0.5 increments; the half-day portion bills at a per-line Half Day Rate, defaulting to half the applicable full rate, overridable per line |
 | Rounding | Proportional (largest-remainder) reconciliation on FT+BF day-based amounts (including half-days) only; OT and Extra Support round independently |
 | Daily Equivalent | Internal only — never shown on exports |

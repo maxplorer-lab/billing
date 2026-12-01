@@ -38,6 +38,18 @@ describe('normalizeEntryPayload — the empty-BF-name blocking rule', () => {
     // KT session normalises exactly like Extra Support, in its own array.
     expect(p.kt_lines[0]).toEqual({ worker_name: 'Rado', days: 1.5, rate_minor: 8000, half_day_rate_minor: 0 });
     expect(p.extra_support).toHaveLength(1);
+    // §2.5: an omitted multiplier means a plain line, never ×0.
+    expect(p.extra_support[0].multiplier).toBe(1);
+  });
+
+  it('keeps an explicit Extra Support multiplier and defaults a blank one to 1', () => {
+    const p = normalizeEntryPayload({
+      extra_support: [
+        { worker_name: 'Transport', days: 15, rate_minor: 5000, multiplier: 2 },
+        { worker_name: 'Other', days: 1, rate_minor: 5000, multiplier: '' },
+      ],
+    });
+    expect(p.extra_support.map((l) => l.multiplier)).toEqual([2, 1]);
   });
 
   it('throws when any BF line has an empty name', () => {
@@ -48,6 +60,11 @@ describe('normalizeEntryPayload — the empty-BF-name blocking rule', () => {
 
   it('clamps Missed Coverage at 0 (decision 6)', () => {
     expect(normalizeEntryPayload({ missed_coverage: -4 }).missed_coverage).toBe(0);
+  });
+
+  it('keeps half days on FT Days Worked, FT Leave and Missed Coverage', () => {
+    const p = normalizeEntryPayload({ ft_days_worked: 20.5, ft_leave: 0.5, missed_coverage: 0.5, bfs: [] });
+    expect([p.ft_days_worked, p.ft_leave, p.missed_coverage]).toEqual([20.5, 0.5, 0.5]);
   });
 
   it('normalises unknown ot_type to daily', () => {

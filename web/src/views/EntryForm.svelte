@@ -127,7 +127,7 @@
 
   /** The inputs FT Days Worked is derived from — its change key. */
   function ftdInputKey(f: EntryFormState): string {
-    return [parseInt(f.workDays, 10) || 0, parseInt(f.publicHolidays, 10) || 0, parseInt(f.ftLeave, 10) || 0].join('|');
+    return [parseInt(f.workDays, 10) || 0, parseInt(f.publicHolidays, 10) || 0, toHalfNum(f.ftLeave)].join('|');
   }
 
   /** The inputs Missed Coverage is derived from — its change key. */
@@ -145,7 +145,7 @@
     if (key === ftdKey) return; // loaded value (or already applied) — keep it
     const wd = parseInt(f.workDays, 10) || 0;
     const ph = parseInt(f.publicHolidays, 10) || 0;
-    const leave = parseInt(f.ftLeave, 10) || 0;
+    const leave = toHalfNum(f.ftLeave);
     untrack(() => {
       ftdKey = key;
       const s = Math.max(0, wd - ph - leave);
@@ -189,12 +189,12 @@
         form.ftName,
         form.ftHalfRate,
         form.missedCoverage,
-        form.extraCosts,
         form.notes,
       ],
+      c: form.additionalCosts.map((l) => [l.label, l.unit, l.qty]),
       b: bfs.map((b) => [b.name, b.daysWorked, b.halfRate]),
       d: form.dispatchLines.map((l) => [l.workerName, l.days, l.notes]),
-      s: form.extraSupport.map((l) => [l.workerName, l.days, l.rate, l.halfRate]),
+      s: form.extraSupport.map((l) => [l.workerName, l.days, l.rate, l.halfRate, l.multiplier]),
       k: form.ktLines.map((l) => [l.workerName, l.days, l.rate, l.halfRate]),
       o: form.otLines.map((l) => [l.workerName, l.otType, l.quantity, l.multiplier, l.rate, l.amount]),
     });
@@ -279,7 +279,7 @@
   // to the current Leave value on every Leave edit — even over a manual edit.
   function onLeaveInput() {
     if (!form || dispatch) return;
-    const v = parseInt(form.ftLeave, 10) || 0;
+    const v = toHalfNum(form.ftLeave);
     if (v > 0 && bfs.length === 0) {
       bfs.push({ name: '', daysWorked: String(v), halfRate: '', other: false });
     } else if (v > 0 && bfs.length > 0) {
@@ -305,6 +305,8 @@
       days: '',
       rate: dailyEq > 0 ? (dailyEq / 100).toFixed(2) : '',
       halfRate: '',
+      // §2.5: every new line starts as a plain line.
+      multiplier: '1',
     });
   }
 
@@ -331,6 +333,13 @@
   function addDispatch() {
     if (!form) return;
     form.dispatchLines.push({ workerName: '', other: false, days: '', notes: '' });
+  }
+
+  // Additional Costs: any number of described site-level costs (transport,
+  // materials…). Each is a unit price × qty, added on top of the site total.
+  function addCost() {
+    if (!form) return;
+    form.additionalCosts.push({ label: '', unit: '', qty: '1' });
   }
 
   function addOt() {
@@ -374,11 +383,16 @@
       public_holidays: parseInt(form.publicHolidays, 10) || 0,
       missed_coverage: Math.max(0, toHalfNum(form.missedCoverage)),
       ft_days_worked: toHalfNum(form.ftDaysWorked),
-      ft_leave: parseInt(form.ftLeave, 10) || 0,
+      ft_leave: toHalfNum(form.ftLeave),
       ft_name: form.ftName.trim(),
       ft_half_day_rate_minor: parseMoneyInput(form.ftHalfRate),
       show_missed_coverage: form.showMissedCoverage,
-      extra_costs_minor: parseMoneyInput(form.extraCosts),
+      additional_costs: form.additionalCosts.map((l) => ({
+        label: l.label.trim(),
+        unit_minor: parseMoneyInput(l.unit),
+        // §2.5: a blank/0 qty bills one unit.
+        qty: parseFloat(l.qty) > 0 ? parseFloat(l.qty) : 1,
+      })),
       notes: form.notes,
       bfs: bfs.map((b) => ({
         name: b.name.trim(),
@@ -395,6 +409,7 @@
         days: toHalfNum(l.days),
         rate_minor: parseMoneyInput(l.rate),
         half_day_rate_minor: parseMoneyInput(l.halfRate),
+        multiplier: parseFloat(l.multiplier) || 1,
       })),
       kt_lines: form.ktLines.map((l) => ({
         worker_name: l.workerName.trim(),
@@ -529,7 +544,7 @@
         name: form.ftName.trim(),
         role: 'FT',
         days: toHalfNum(form.ftDaysWorked),
-        leave: parseInt(form.ftLeave, 10) || 0,
+        leave: toHalfNum(form.ftLeave),
         ph: parseInt(form.publicHolidays, 10) || 0,
         billable: shares.ft,
       });
@@ -552,7 +567,8 @@
           const whole = Math.floor(toHalfNum(l.days));
           const half = Math.round((toHalfNum(l.days) - whole) * 2);
           const hr = parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate));
-          return s + whole * parseMoneyInput(l.rate) + half * hr;
+          // §2.5: the multiplier scales the whole line, half-day portion included.
+          return s + (whole * parseMoneyInput(l.rate) + half * hr) * (parseFloat(l.multiplier) || 1);
         }, 0)
       : 0,
   );
@@ -573,18 +589,21 @@
       ? (() => {
           const wd = parseInt(form.workDays, 10) || 0;
           const rate = res?.entry.rate_minor ?? 0;
-          const costs = parseMoneyInput(form.extraCosts);
+          const costs = form.additionalCosts.reduce(
+            (s, l) => s + parseMoneyInput(l.unit) * (parseFloat(l.qty) || 1),
+            0,
+          );
           if (res?.entry.billing_type === 'dispatch') {
             // Every dispatched day bills at the site's daily rate.
             const dispatchDays = form.dispatchLines.reduce((s, l) => s + toHalfNum(l.days), 0);
-            const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days), 0);
+            const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days) * (parseFloat(l.multiplier) || 1), 0);
             const ktDays = form.ktLines.reduce((s, l) => s + toHalfNum(l.days), 0);
             return (dispatchDays + supportDays + ktDays) * rate + costs + otTotal;
           }
           if (res?.entry.billing_type === 'daily') {
             // Daily contracts bill the days actually worked (FT + BF + support).
             const bfDays = bfs.reduce((s, b) => s + toHalfNum(b.daysWorked), 0);
-            const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days), 0);
+            const supportDays = form.extraSupport.reduce((s, l) => s + toHalfNum(l.days) * (parseFloat(l.multiplier) || 1), 0);
             const ktDays = form.ktLines.reduce((s, l) => s + toHalfNum(l.days), 0);
             const worked = toHalfNum(form.ftDaysWorked) + bfDays + supportDays + ktDays;
             return worked * rate + costs + otTotal;
@@ -596,6 +615,17 @@
       : 0,
   );
 
+  /**
+   * One snapshot cost line: unit price × qty, reading the current keys
+   * (unit_minor/qty) and the pre-0013 ones (amount_minor/multiplier) so an
+   * older version still shows what it was billed at.
+   */
+  function snapshotCost(l: { unit_minor?: number; qty?: number; amount_minor?: number; multiplier?: number }) {
+    const unit = l.unit_minor ?? l.amount_minor ?? 0;
+    const qty = l.qty ?? l.multiplier ?? 1;
+    return { unit, qty, amount: Math.round(unit * qty) };
+  }
+
   /** Live preview payload: the current edit state in server snapshot shape. */
   function liveSitePayload(): Record<string, unknown> | null {
     if (!form || !res) return null;
@@ -603,13 +633,18 @@
       project_id: projectId,
       work_days: parseInt(form.workDays, 10) || 0,
       public_holidays: parseInt(form.publicHolidays, 10) || 0,
-      missed_coverage: Math.max(0, parseInt(form.missedCoverage, 10) || 0),
-      ft_days_worked: parseInt(form.ftDaysWorked, 10) || 0,
-      ft_leave: parseInt(form.ftLeave, 10) || 0,
+      missed_coverage: Math.max(0, toHalfNum(form.missedCoverage)),
+      ft_days_worked: toHalfNum(form.ftDaysWorked),
+      ft_leave: toHalfNum(form.ftLeave),
       ft_name: form.ftName.trim(),
       ft_half_day_rate_minor: parseMoneyInput(form.ftHalfRate),
       show_missed_coverage: form.showMissedCoverage,
-      extra_costs_minor: parseMoneyInput(form.extraCosts),
+      additional_costs: form.additionalCosts.map((l) => ({
+        label: l.label.trim(),
+        unit_minor: parseMoneyInput(l.unit),
+        // §2.5: a blank/0 qty bills one unit.
+        qty: parseFloat(l.qty) > 0 ? parseFloat(l.qty) : 1,
+      })),
       notes: form.notes,
       bfs: bfs.map((b) => ({
         name: b.name.trim(),
@@ -626,6 +661,7 @@
         days: toHalfNum(l.days),
         rate_minor: parseMoneyInput(l.rate),
         half_day_rate_minor: parseMoneyInput(l.halfRate),
+        multiplier: parseFloat(l.multiplier) || 1,
       })),
       kt_lines: form.ktLines.map((l) => ({
         worker_name: l.workerName.trim(),
@@ -735,7 +771,7 @@
         </tbody>
         <tfoot>
           <tr>
-            <td colspan="3">Running total (incl. support, OT, extra costs)</td>
+            <td colspan="3">Running total (incl. support, OT, additional costs)</td>
             <td class="num"><b>{fmtMoney(runningTotal, currency)}</b></td>
           </tr>
         </tfoot>
@@ -759,7 +795,7 @@
         </tbody>
         <tfoot>
           <tr>
-            <td colspan="5">Running total (incl. support, OT, extra costs)</td>
+            <td colspan="5">Running total (incl. support, OT, additional costs)</td>
             <td class="num"><b>{fmtMoney(runningTotal, currency)}</b></td>
           </tr>
         </tfoot>
@@ -778,7 +814,7 @@
       <fieldset disabled={!editable}>
         <div class="row top-fields">
           <label>Work Days
-            <input class="num" inputmode="numeric" bind:value={form.workDays} placeholder={String(countWorkDays(month))} />
+            <input class="num" inputmode="numeric" bind:value={form.workDays} placeholder={dailyProject ? '' : String(countWorkDays(month))} />
           </label>
           {#if !dispatch}
           <label>Public Holidays (paid to FT)
@@ -792,8 +828,8 @@
           <label>FT Leave (unpaid)
             <input
               class="num"
-              class:cost-flag={(parseInt(form.ftLeave, 10) || 0) > 0}
-              inputmode="numeric"
+              class:cost-flag={toHalfNum(form.ftLeave) > 0}
+              inputmode="decimal"
               bind:value={form.ftLeave}
               oninput={onLeaveInput}
             />
@@ -804,7 +840,7 @@
                 class="num auto-cell"
                 class:flash={flashFtd}
                 class:blue={toHalfNum(form.ftDaysWorked) > 0}
-                inputmode="numeric"
+                inputmode="decimal"
                 bind:value={form.ftDaysWorked}
                 placeholder={String(ftdSuggestion)}
               />
@@ -880,7 +916,7 @@
                 class:flash={flashMc}
                 class:blue={toHalfNum(form.missedCoverage) === 0}
                 class:red={toHalfNum(form.missedCoverage) > 0}
-                inputmode="numeric"
+                inputmode="decimal"
                 bind:value={form.missedCoverage}
                 placeholder={String(mcSuggestion)}
               />
@@ -959,6 +995,9 @@
             <label class="days-label">Days
               <input class="num" inputmode="decimal" bind:value={l.days} placeholder="0.5 steps" />
             </label>
+            <label class="days-label" title="Quantity factor: the line bills days × rate × multiplier (1 = a plain line)">Multiplier
+              <input class="num" inputmode="decimal" bind:value={l.multiplier} placeholder="1" />
+            </label>
             <label class="days-label">Rate
               <input class="num" inputmode="decimal" bind:value={l.rate} />
             </label>
@@ -968,7 +1007,7 @@
             {#if toHalfNum(l.days) % 1 !== 0}
               <span class="empty note">Half day rate: {fmtMoney(parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate)), currency)}</span>
             {/if}
-            <span class="empty note">= {fmtMoney(Math.floor(toHalfNum(l.days)) * parseMoneyInput(l.rate) + Math.round((toHalfNum(l.days) % 1) * 2) * (parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate))), currency)}</span>
+            <span class="empty note">= {fmtMoney((Math.floor(toHalfNum(l.days)) * parseMoneyInput(l.rate) + Math.round((toHalfNum(l.days) % 1) * 2) * (parseMoneyInput(l.halfRate) || defaultHalfDayRate(parseMoneyInput(l.rate)))) * (parseFloat(l.multiplier) || 1), currency)}</span>
             <button type="button" class="bin" title="Remove line" onclick={() => form!.extraSupport.splice(form!.extraSupport.indexOf(l), 1)}>🗑</button>
           </div>
         {/each}
@@ -1081,10 +1120,34 @@
           <button type="button" class="ghost" onclick={addOt}>+ Add Overtime</button>
         </div>
 
+        <h3>Additional Costs</h3>
+        <p class="note">
+          Site-level extras billed on top of the day work — transport, materials, a permit. One line per cost: its unit price
+          (per day, per van, per permit…) and how many units (4 days, 2 vans). Amount = unit price × qty; empty or 0 qty bills one unit.
+        </p>
+        {#if form.additionalCosts.length === 0}<p class="empty">None.</p>{/if}
+        {#each form.additionalCosts as c, i}
+          <div class="row line">
+            <label class="grow">Description
+              <input bind:value={c.label} placeholder="e.g. Transport" />
+            </label>
+            <label class="days-label" title="Price of one unit — per day, per van, per permit…">Unit price
+              <input class="num" inputmode="decimal" bind:value={c.unit} placeholder="0.00" />
+            </label>
+            <label class="days-label" title="How many units — 4 × 40.00 bills 160.00; empty or 0 bills one">Qty
+              <input class="num" inputmode="decimal" bind:value={c.qty} placeholder="1" />
+            </label>
+            {#if parseMoneyInput(c.unit) > 0}
+              <span class="empty note">= {fmtMoney(parseMoneyInput(c.unit) * (parseFloat(c.qty) || 1), currency)}</span>
+            {/if}
+            <button type="button" class="bin" title="Remove line" onclick={() => form!.additionalCosts.splice(i, 1)}>🗑</button>
+          </div>
+        {/each}
+        <div class="row">
+          <button type="button" class="ghost" onclick={addCost}>+ Add additional cost</button>
+        </div>
+
         <div class="row top-fields">
-          <label>Extra Costs (site-level, e.g. transport)
-            <input class="num" inputmode="decimal" bind:value={form.extraCosts} placeholder="0.00" />
-          </label>
           <label class="grow">Notes<textarea rows="2" bind:value={form.notes}></textarea></label>
         </div>
       </fieldset>
@@ -1183,8 +1246,15 @@
                   : ''} = {fmtMoney(l.amount_minor, currency)}
               </p>
             {/each}
-            {#if viewing.snapshot.extra_costs_minor > 0}
-              <p>Extra costs: {fmtMoney(viewing.snapshot.extra_costs_minor, currency)}</p>
+            {#each viewing.snapshot.additional_costs ?? [] as l}
+              {@const c = snapshotCost(l)}
+              <p>
+                Additional cost: {l.label || '(no description)'} — {fmtMoney(c.unit, currency)} × {c.qty}
+                = {fmtMoney(c.amount, currency)}
+              </p>
+            {/each}
+            {#if (viewing.snapshot.extra_costs_minor ?? 0) > 0}
+              <p>Additional cost (pre-0010 single amount): {fmtMoney(viewing.snapshot.extra_costs_minor ?? 0, currency)}</p>
             {/if}
             {#if viewing.snapshot.notes}<p>Notes: {viewing.snapshot.notes}</p>{/if}
           </div>

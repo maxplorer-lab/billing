@@ -9,7 +9,16 @@
  * total — no phantom cents. Overtime and Extra Support lines round
  * independently and are added on top, never part of the reconciliation.
  */
-import type { BillingType, DispatchLineRow, EntryBfRow, ExtraSupportRow, MonthlyEntryRow, OtLineRow, OtType } from '../types';
+import type {
+  AdditionalCostRow,
+  BillingType,
+  DispatchLineRow,
+  EntryBfRow,
+  ExtraSupportRow,
+  MonthlyEntryRow,
+  OtLineRow,
+  OtType,
+} from '../types';
 
 export function round(n: number): number {
   return Math.round(n);
@@ -70,6 +79,21 @@ export function reconcileShares(total: number, raw: number[]): number[] {
 }
 
 /**
+ * §2.5 quantity factor, shared by both repeated-block lines: Extra Support bills
+ * `days × rate × multiplier` and Additional Costs bills `unit × qty`, so one
+ * line can carry a repeat (two technicians for five days = 5 days × rate × 2;
+ * €40 per day for 4 days = 40 × 4 = 160). A blank or 0 factor means 1 — a line
+ * is never billed as nothing because its box was left empty. KT session lines
+ * have the same shape without a factor.
+ */
+export function supportMultiplier(m: number | undefined): number {
+  return typeof m === 'number' && m > 0 ? m : 1;
+}
+
+/** A support-priced line: Extra Support (with multiplier) or KT session (without). */
+type SupportLine = Pick<ExtraSupportRow, 'days' | 'rate_minor'> & { multiplier?: number };
+
+/**
  * §5.2 Client billing. Daily projects bill exactly the days actually worked —
  * FT days + BF days + Extra Support days (a day where FT and a BF both worked
  * is recorded as Extra Support and counted once here); Work Days / Missed
@@ -78,14 +102,17 @@ export function reconcileShares(total: number, raw: number[]): number[] {
  * Missed Coverage — the client pays for service completed.
  */
 export function clientBillingTotal(
-  entry: Pick<MonthlyEntryRow, 'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'missed_coverage' | 'extra_costs_minor'>,
-  extraSupport: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[],
+  entry: Pick<MonthlyEntryRow, 'billing_type' | 'rate_minor' | 'work_days' | 'ft_days_worked' | 'missed_coverage'>,
+  extraSupport: SupportLine[],
   otLines: Pick<OtLineRow, 'amount_minor'>[],
   bfs: Pick<EntryBfRow, 'days_worked'>[] = [],
   dispatchLines: Pick<DispatchLineRow, 'days'>[] = [],
-  ktLines: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[] = [],
+  ktLines: SupportLine[] = [],
+  /** Additional Costs: unit price × qty (never per day) — §2.5. */
+  additionalCosts: (Pick<AdditionalCostRow, 'unit_minor'> & { qty?: number })[] = [],
 ): number {
-  const support = extraSupport.reduce((s, l) => s + l.days * l.rate_minor, 0);
+  const costs = additionalCosts.reduce((s, l) => s + l.unit_minor * supportMultiplier(l.qty), 0);
+  const support = extraSupport.reduce((s, l) => s + l.days * l.rate_minor * supportMultiplier(l.multiplier), 0);
   // KT session lines bill exactly like Extra Support: days × the line's rate.
   const kt = ktLines.reduce((s, l) => s + l.days * l.rate_minor, 0);
   const ot = otLines.reduce((s, l) => s + l.amount_minor, 0);
@@ -94,22 +121,24 @@ export function clientBillingTotal(
     // With no full-time contract there is no FT/BF day pool, and Extra Support
     // days (if used) fold in at the same daily rate — exactly like Daily.
     const dispatchDays = dispatchLines.reduce((s, l) => s + l.days, 0);
-    const supportDays = extraSupport.reduce((s, l) => s + l.days, 0);
+    // §2.5: the multiplier also scales the day count a Daily/Dispatch site
+    // bills, so a ×2 line costs two days' worth at the site's daily rate.
+    const supportDays = extraSupport.reduce((s, l) => s + l.days * supportMultiplier(l.multiplier), 0);
     const ktDays = ktLines.reduce((s, l) => s + l.days, 0);
-    return (dispatchDays + supportDays + ktDays) * entry.rate_minor + entry.extra_costs_minor + ot;
+    return (dispatchDays + supportDays + ktDays) * entry.rate_minor + costs + ot;
   }
   if (entry.billing_type === 'daily') {
     const bfDays = bfs.reduce((s, b) => s + b.days_worked, 0);
     const worked =
       entry.ft_days_worked +
       bfDays +
-      extraSupport.reduce((s, l) => s + l.days, 0) +
+      extraSupport.reduce((s, l) => s + l.days * supportMultiplier(l.multiplier), 0) +
       ktLines.reduce((s, l) => s + l.days, 0);
-    return worked * entry.rate_minor + entry.extra_costs_minor + ot;
+    return worked * entry.rate_minor + costs + ot;
   }
   const billedDays = Math.max(0, entry.work_days - Math.max(0, entry.missed_coverage));
   const base = entry.work_days <= 0 ? 0 : Math.round((billedDays * entry.rate_minor) / entry.work_days);
-  return base + support + kt + entry.extra_costs_minor + ot;
+  return base + support + kt + costs + ot;
 }
 
 /** Whole-day and half-day split of a Days value. */
@@ -129,14 +158,23 @@ export function defaultHalfDayRate(fullRatePerDay: number): number {
 }
 
 /**
- * §2.4 OT: the rate the dashboard suggests for a line when the user leaves the
- * OT rate box empty — the site's daily equivalent for a Daily line, an eighth
- * of it (one hour) for an Hourly line. Display/placeholder only: the default
- * amount itself is computed from the unrounded equivalent (
- * `otAmount(..., rateMinor = 0)`), so no cent is lost to intermediate rounding.
+ * §2.4 OT: the rate a line bills at when the user leaves the OT rate box empty
+ * — the site's daily equivalent for a Daily line, an eighth of it (one hour)
+ * for an Hourly line. The default amount itself is computed from the unrounded
+ * equivalent (`otAmount(..., rateMinor = 0)`), so no cent is lost to
+ * intermediate rounding; exports show this rate via `otApplicableRate`.
  */
 export function otDefaultRateMinor(otType: OtType, dailyEquivalentMinor: number): number {
   return otType === 'hourly' ? Math.round(dailyEquivalentMinor / 8) : dailyEquivalentMinor;
+}
+
+/**
+ * The per-unit rate an OT line is actually billed at: its own rate, or the site
+ * default when the box was left empty. Exports print this next to Type and Qty,
+ * so `Daily · 400.00 · 1 · ×2 · 800.00` can always be checked by the client.
+ */
+export function otApplicableRate(otType: OtType, rateMinor: number, dailyEquivalentMinor: number): number {
+  return rateMinor > 0 ? rateMinor : otDefaultRateMinor(otType, dailyEquivalentMinor);
 }
 
 /**
@@ -245,7 +283,8 @@ export function computeWorkerShares(
     entry.public_holidays * dayPrice;
   for (const bf of bfs) {
     const { whole, half } = splitHalf(bf.days_worked);
-    const hr = bf.half_day_rate_minor > 0 ? bf.half_day_rate_minor : defaultHalfDayRate(rate);
+    // Half of the DAILY EQUIVALENT — never half of the monthly rate.
+    const hr = bf.half_day_rate_minor > 0 ? bf.half_day_rate_minor : defaultHalfDayRate(dayPrice);
     bfRaws.push(whole * dayPrice + halfUnit(half) * hr);
   }
   // The day-pool total the client is billed for this site's day work:

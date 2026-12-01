@@ -1,9 +1,15 @@
 /**
  * CSV export of the Client Summary (spec §6.3: same data in a flat structure).
- * Layout: one row per worker / dispatch / extra-support / OT line, with site
- * context columns repeated; a single Grand Total row ends the file. Contains no
- * formulas and no daily equivalent. The trailing `Notes` column carries a
- * dispatch line's per-line note (e.g. a ticket number).
+ * Layout: one row per worker / dispatch / extra-support / KT / additional-cost
+ * / OT line, with site context columns repeated; a single Grand Total row ends
+ * the file. Contains no formulas and no daily equivalent. The trailing `Notes`
+ * column carries a dispatch line's per-line note (e.g. a ticket number).
+ *
+ * Every billed line carries its own rate and factor: `Qty` and `Multiplier` are
+ * the §2.5 factors (an Additional Costs line's units, an Extra Support or OT
+ * line's multiplier) and `Rate` is the price per unit — a day rate for Extra
+ * Support/KT, a unit price for a cost, the per-day/per-hour rate for OT. Rows
+ * keep the same number of cells as the header, so positions are stable.
  */
 import type { ClientSummary, SummarySite } from './summary';
 
@@ -50,8 +56,9 @@ export function summaryToCsv(summary: ClientSummary): string {
     'Leave',
     'PH',
     'OT Type',
-    'OT Quantity',
-    'OT Multiplier',
+    'Qty',
+    'Multiplier',
+    'Rate',
     'Billable / Amount',
     'Notes',
   ]);
@@ -63,6 +70,7 @@ export function summaryToCsv(summary: ClientSummary): string {
       site.dispatchLines.length === 0 &&
       site.extraSupport.length === 0 &&
       site.ktLines.length === 0 &&
+      site.additionalCosts.length === 0 &&
       site.otLines.length === 0
     ) {
       rows.push([
@@ -70,6 +78,8 @@ export function summaryToCsv(summary: ClientSummary): string {
         summary.month,
         ...head,
         'Site Total',
+        '',
+        '',
         '',
         '',
         '',
@@ -95,6 +105,7 @@ export function summaryToCsv(summary: ClientSummary): string {
         '',
         '',
         '',
+        '',
         money(w.billable),
         '',
       ]);
@@ -108,6 +119,7 @@ export function summaryToCsv(summary: ClientSummary): string {
         l.workerName,
         '',
         String(l.days),
+        '',
         '',
         '',
         '',
@@ -130,7 +142,10 @@ export function summaryToCsv(summary: ClientSummary): string {
         '',
         '',
         '',
-        '',
+        // §2.5: the factor rides in the same column OT uses for its multiplier.
+        String(l.multiplier),
+        // §2.5: the line's own day rate — the billed basis of the amount.
+        money(l.rateMinor),
         money(l.amount),
         '',
       ]);
@@ -149,6 +164,7 @@ export function summaryToCsv(summary: ClientSummary): string {
         '',
         '',
         '',
+        money(l.rateMinor),
         money(l.amount),
         '',
       ]);
@@ -167,26 +183,31 @@ export function summaryToCsv(summary: ClientSummary): string {
         l.type,
         String(l.quantity),
         String(l.multiplier),
+        // §2.4: the per-unit rate the line bills at (per day or per hour).
+        money(l.rateMinor),
         money(l.amount),
         '',
       ]);
     }
-    if (site.extraCosts != null) {
+    for (const l of site.additionalCosts) {
       rows.push([
         summary.client.name,
         summary.month,
         ...head,
-        'Extra Costs',
+        'Additional Costs',
         '',
         '',
         '',
         '',
         '',
         '',
+        // §2.5: the units billed…
+        String(l.qty),
         '',
-        '',
-        money(site.extraCosts),
-        '',
+        // …at this unit price.
+        money(l.unit),
+        money(l.amount),
+        l.label,
       ]);
     }
   }
@@ -202,6 +223,7 @@ export function summaryToCsv(summary: ClientSummary): string {
     '',
     '',
     'GRAND TOTAL',
+    '',
     '',
     '',
     '',

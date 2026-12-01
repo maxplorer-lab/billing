@@ -16,6 +16,7 @@ import vfsFonts from 'pdfmake/build/vfs_fonts';
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
 import type { ClientSummary, SummarySite } from '../../../src/lib/summary';
 import { monthLabel, monthShort } from '../format';
+import { dailyEquivalent } from '../../../src/lib/calc';
 
 pdfMake.addVirtualFileSystem(vfsFonts as never);
 
@@ -150,19 +151,28 @@ function dispatchTable(site: SummarySite): any {
 }
 
 function supportTable(site: SummarySite): any {
+  // §2.5: the Multiplier column only appears when a line actually uses one, and
+  // the line's own day rate only when it differs from the site's daily equivalent.
+  const hasMult = site.extraSupport.some((l: any) => l.multiplier !== 1);
+  const dailyEq = dailyEquivalent(site.entry.billing_type, site.rateMinor, site.workDays);
+  const hasRate = site.extraSupport.some((l: any) => l.rateMinor !== dailyEq);
   return {
     table: {
-      widths: ['*', 'auto', 70],
+      widths: ['*', 'auto', ...(hasMult ? ['auto'] : []), ...(hasRate ? ['auto'] : []), 70],
       headerRows: 1,
       body: [
         [
           headCell('Extra Support'),
           headCell('Days'),
+          ...(hasMult ? [headCell('Multiplier')] : []),
+          ...(hasRate ? [headCell('Day Rate')] : []),
           { text: 'Amount', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: GREEN_DARK },
         ],
         ...site.extraSupport.map((l: any) => [
           l.workerName,
           String(l.days),
+          ...(hasMult ? [{ text: '×' + l.multiplier, alignment: 'right', ...CELL }] : []),
+          ...(hasRate ? [{ text: money(l.rateMinor, site.project.currency), alignment: 'right', ...CELL }] : []),
           { text: money(l.amount, site.project.currency), alignment: 'right', ...CELL },
         ]),
       ],
@@ -193,15 +203,41 @@ function ktTable(site: SummarySite): any {
   };
 }
 
+/** Additional Costs: one row per cost line — unit price × qty = amount, in the danger red. */
+function costTable(site: SummarySite): any {
+  return {
+    table: {
+      widths: ['*', 'auto', 'auto', 70],
+      headerRows: 1,
+      body: [
+        [
+          { ...headCell('Additional Costs'), color: '#a33' },
+          { text: 'Unit', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: '#a33' },
+          { text: 'Qty', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: '#a33' },
+          { text: 'Amount', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: '#a33' },
+        ],
+        ...site.additionalCosts.map((l) => [
+          { text: l.label || 'Additional cost', color: '#a33', ...CELL },
+          { text: money(l.unit, site.project.currency), alignment: 'right', color: '#a33', ...CELL },
+          { text: String(l.qty), alignment: 'right', color: '#a33', ...CELL },
+          { text: money(l.amount, site.project.currency), alignment: 'right', color: '#a33', ...CELL },
+        ]),
+      ],
+    },
+    layout: gridLayout(),
+  };
+}
+
 function otTable(site: SummarySite): any {
   return {
     table: {
-      widths: ['*', 'auto', 'auto', 'auto', 55],
+      widths: ['*', 'auto', 'auto', 'auto', 'auto', 55],
       headerRows: 1,
       body: [
         [
           headCell('Overtime'),
           headCell('Type'),
+          headCell('Rate'),
           headCell('Qty'),
           headCell('Multiplier'),
           { text: 'Amount', bold: true, alignment: 'right', ...CELL, fillColor: CREAM, color: GREEN_DARK },
@@ -209,6 +245,7 @@ function otTable(site: SummarySite): any {
         ...site.otLines.map((l: any) => [
           l.workerName,
           l.type,
+          money(l.rateMinor, site.project.currency),
           String(l.quantity),
           `×${l.multiplier}`,
           { text: money(l.amount, site.project.currency), alignment: 'right', ...CELL },
@@ -255,9 +292,7 @@ function siteBlock(site: SummarySite): any {
   if (site.extraSupport.length > 0) inner.push(supportTable(site));
   if (site.ktLines.length > 0) inner.push(ktTable(site));
   if (site.otLines.length > 0) inner.push(otTable(site));
-  if (site.extraCosts !== null) {
-    inner.push({ text: `Extra Costs: ${money(site.extraCosts, cur)}`, fontSize: 7.4, color: GREEN_DARK, margin: [0, 1.5, 0, 0] });
-  }
+  if (site.additionalCosts.length > 0) inner.push(costTable(site));
   if (site.notes !== null) {
     inner.push({ text: `Notes: ${site.notes}`, fontSize: 7.4, italics: true, margin: [0, 1.5, 0, 0] });
   }

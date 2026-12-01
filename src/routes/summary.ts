@@ -71,7 +71,18 @@ summaryRoutes.post('/preview', async (c) => {
       e.ft_name = s(site.ft_name, e.ft_name);
       e.ft_half_day_rate_minor = n(site.ft_half_day_rate_minor, e.ft_half_day_rate_minor);
       e.show_missed_coverage = site.show_missed_coverage === true ? 1 : 0;
-      e.extra_costs_minor = n(site.extra_costs_minor, e.extra_costs_minor);
+      const costList = Array.isArray(site.additional_costs) ? (site.additional_costs as Record<string, unknown>[]) : null;
+      if (costList) {
+        row.additionalCosts = costList.map((l, i) => ({
+          id: 'live-' + i,
+          entry_id: e.id,
+          label: s(l.label, ''),
+          unit_minor: n(l.unit_minor, 0),
+          // §2.5: a preview cost without a qty bills one unit.
+          qty: n(l.qty, 1),
+          position: i,
+        }));
+      }
       e.notes = s(site.notes, e.notes);
       const bfList = Array.isArray(site.bfs) ? (site.bfs as Record<string, unknown>[]) : null;
       if (bfList) {
@@ -104,6 +115,8 @@ summaryRoutes.post('/preview', async (c) => {
           days: n(l.days, 0),
           rate_minor: n(l.rate_minor, 0),
           half_day_rate_minor: n(l.half_day_rate_minor, 0),
+          // §2.5: a preview line without a factor prices as a plain line.
+          multiplier: n(l.multiplier, 1),
           position: i,
         }));
       }

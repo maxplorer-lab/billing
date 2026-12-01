@@ -18,12 +18,14 @@ export interface EntryFormState {
   ftHalfRate: string;
   /** §3: when Missed Coverage > 0, tick to show the line on exports (default off). */
   showMissedCoverage: boolean;
-  extraCosts: string; // major units, converted on save
+  /** Additional Costs lines: description + unit price (major units) + §2.5 qty. */
+  additionalCosts: { label: string; unit: string; qty: string }[];
   notes: string;
   bfs: { name: string; daysWorked: string; halfRate: string }[];
   /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
   dispatchLines: { workerName: string; other: boolean; days: string; notes: string }[];
-  extraSupport: { workerName: string; other: boolean; days: string; rate: string; halfRate: string }[];
+  /** §2.5 multiplier: days × rate × multiplier; '1' is the plain line. */
+  extraSupport: { workerName: string; other: boolean; days: string; rate: string; halfRate: string; multiplier: string }[];
   /** KT session lines: same shape and rules as Extra Support, own section. */
   ktLines: { workerName: string; other: boolean; days: string; rate: string; halfRate: string }[];
   otLines: {
@@ -56,7 +58,11 @@ export function toFormState(res: EntryResponse): EntryFormState {
     ftName: e.ft_name,
     ftHalfRate: e.ft_half_day_rate_minor === 0 ? '' : (e.ft_half_day_rate_minor / 100).toFixed(2),
     showMissedCoverage: e.show_missed_coverage === 1,
-    extraCosts: e.extra_costs_minor === 0 ? '' : (e.extra_costs_minor / 100).toFixed(2),
+    additionalCosts: res.additionalCosts.map((l) => ({
+      label: l.label,
+      unit: l.unit_minor === 0 ? '' : (l.unit_minor / 100).toFixed(2),
+      qty: String(l.qty ?? 1),
+    })),
     notes: e.notes,
     bfs: res.bfs.map((b) => ({
       name: b.name,
@@ -75,6 +81,7 @@ export function toFormState(res: EntryResponse): EntryFormState {
       days: s(l.days),
       rate: l.rate_minor === 0 ? '' : (l.rate_minor / 100).toFixed(2),
       halfRate: l.half_day_rate_minor === 0 ? '' : (l.half_day_rate_minor / 100).toFixed(2),
+      multiplier: String(l.multiplier ?? 1),
     })),
     ktLines: res.ktLines.map((l) => ({
       workerName: l.worker_name,
@@ -105,6 +112,11 @@ export function freshDefaults(res: EntryResponse): Partial<EntryFormState> {
   // A dispatch site has no full-time worker, so no FT name / FT-days default.
   if (res.entry.billing_type === 'dispatch') {
     return { workDays: String(workDays), ftDaysWorked: '', ftName: '' };
+  }
+  // A Daily site bills only the days actually worked, so a new month starts at
+  // zero — never at the calendar's full month (that is a Monthly contract).
+  if (res.entry.billing_type === 'daily') {
+    return { workDays: '0', ftDaysWorked: '0', ftName: res.workerNames.main || res.entry.ft_name };
   }
   return {
     workDays: String(workDays),
@@ -141,7 +153,7 @@ export const showDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFi
 export function ftDaysSuggestion(f: EntryFormState): number {
   const wd = parseInt(f.workDays, 10) || 0;
   const ph = parseInt(f.publicHolidays, 10) || 0;
-  const leave = parseInt(f.ftLeave, 10) || 0;
+  const leave = toHalfNum(f.ftLeave);
   return wd - ph - leave;
 }
 

@@ -3,6 +3,7 @@
  * ../../src/lib/api so the client and server can never drift.
  */
 import type {
+  AdditionalCostRow,
   ClientRow,
   DispatchLineRow,
   EntryBfRow,
@@ -42,6 +43,7 @@ export interface ProjectDetail {
 export interface EntryResponse {
   entry: MonthlyEntryRow;
   bfs: EntryBfRow[];
+  additionalCosts: AdditionalCostRow[];
   dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
   ktLines: KtLineRow[];
@@ -69,7 +71,8 @@ export interface VersionMeta {
 }
 
 export interface VersionDetail extends VersionMeta {
-  snapshot: EntryPayload & { month: string; project_id: string };
+  /** `extra_costs_minor` survives only on snapshots saved before 0010. */
+  snapshot: EntryPayload & { month: string; project_id: string; extra_costs_minor?: number };
 }
 
 export interface ApiError {
@@ -80,6 +83,7 @@ export type SaveConflict = { conflict: true; currentVersion: number };
 
 // Re-exports so the web app has one import site for everything API-shaped.
 export type {
+  AdditionalCostRow,
   ClientRow,
   ProjectRow,
   ProjectWorkerView,

@@ -13,13 +13,15 @@ which rules keep it working.
 # when missing, migrates, builds the SPA, starts wrangler dev and waits for 200
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1     # or: npm run serve
 #   -Background  start detached    -Port 8788    -SkipMigrate
+bash scripts/dev.sh                   # the same launcher on Linux/macOS (npm run serve:linux)
+#   --background  detached    --port 8788    --skip-migrate    --ip 127.0.0.1
 
 # ...or the individual steps:
 npm install --legacy-peer-deps   # wrangler ↔ workers-types peer conflict
 cd web && npm install            # SPA deps
 npm run web:build                # web/build/ must exist before wrangler dev
 npm run db:migrate:local         # apply migrations/ to the local D1
-npm run dev                      # wrangler dev on :8787
+npm run dev                      # wrangler dev on :8787, bound to 0.0.0.0 (LAN)
 npm run verify                   # tsc + vitest (69) + svelte-check — before EVERY commit
 node scripts/smoke.mjs           # 51-check end-to-end API suite vs a running dev server
 ```
@@ -67,9 +69,13 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    rate/FT/billing-type into existing entries, and it touches **only the months
    ticked** — an explicit empty list applies nothing (it must never fall back to
    "every month"). Re-saving a month must not re-copy the rate.
-7. **Half-days (§3):** every Days field accepts `0.5` steps. The trailing
-   `.5` bills at that line's **Half Day Rate**, which defaults to **half the
-   applicable full rate** when the stored value is 0; > 0 overrides. Numeric
+7. **Half-days (§3):** every Days field accepts `0.5` steps — FT Days Worked,
+   BF Days Worked, FT Leave and the Missed Coverage they derive. A half leave
+   day syncs a `0.5`-day BF line, so the half-day equivalent is what gets
+   paid. The trailing `.5` bills at that line's **Half Day Rate**, which
+   defaults to **half the applicable full rate** — on a monthly site, half the
+   **daily equivalent**, never half the monthly rate — when the stored value
+   is 0; > 0 overrides. Numeric
    inputs are `type="text" inputmode="decimal|numeric"` — manual typing only,
    no spinners, no wheel stepping. OT quantities take fractions the same way:
    `0.5` h is half the hourly rate.
@@ -80,7 +86,7 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    list: **worker + days + a free-text note** (e.g. a ticket number). An empty
    worker name blocks Save/Export exactly like an empty BF name
    (`normalizeEntryPayload`). Billing is `Σ days × the project's daily
-   rate` (Extra Support days fold in at the same rate) `+ Extra Costs + OT`.
+   rate` (Extra Support days fold in at the same rate) `+ Additional Costs + OT`.
    Worker names are snapshotted, so a pool rename rewrites `dispatch_lines` and
    every version snapshot too.
 7c. **KT session is Extra Support's twin (§2.5).** `kt_lines` has the same
@@ -91,6 +97,25 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    session as its own block with its own amounts. Empty names do not block a
    save (same as Extra Support). A pool rename rewrites `kt_lines` and every
    version snapshot as well.
+   One deliberate difference: **only Extra Support carries a `multiplier`**
+   (NOT NULL DEFAULT 1, migration 0011) and the line bills
+   `days × rate × multiplier` — on Daily/Dispatch sites the factor also scales
+   the day count billed at the site's daily rate. KT session billing stays a
+   plain `days × rate` on screen, in the PDF and in the CSV alike; do not add a
+   factor there without an explicit request.
+7d. **Additional Costs are lines, not one amount (§3).** `additional_cost_lines`
+   holds any number of **description + unit price + qty** rows per month
+   (transport, materials…), each billed on top of everything else — never
+   reconciled with the day pool. The columns are `unit_minor` and `qty`
+   (renamed from `amount_minor`/`multiplier` by migration 0013) and a line
+   bills `unit × qty`: €40 per day for 4 days is **Unit 40.00 · Qty 4 · Amount
+   160.00**. Blank/0 qty normalises to 1, but qty **never** scales a day count —
+   a cost is not per-day work. Unit, Qty and Amount are shown on screen, in the
+   PDF and in the CSV, always in that order and always all three, so the amount
+   can be checked without opening the dashboard. `monthly_entries.extra_costs_minor`
+   is legacy only (always 0 since migration 0010 folded the old totals into
+   one line) and must never be re-introduced as a billing source. A line with
+   neither a description nor a unit price is dropped on save.
 8. **Rounding (§5.4):** FT + BF day-based amounts (incl. half-day portions)
    are reconciled by **largest-remainder** so shares sum exactly to the site
    total — no phantom cents. OT and Extra Support round **independently** and
@@ -101,7 +126,8 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    ("Milan total"). Missed Coverage appears only when **both** MC > 0 **and**
    the month's `show_missed_coverage` flag is set (the subtle "show on
    export" checkbox; default off — the amount is unaffected either way);
-   Extra Costs only when > 0; Notes only when present. Short month form
+   Additional Costs only when at least one line carries a unit price (one row
+   per line: unit price, qty, amount and its description); Notes only when present. Short month form
    everywhere (`SEP 2026`); Dashboard month selector **defaults to current − 1**.
    PH appears **only in the workers table's PH column** (FT row) — never as a
    standalone "Public Holidays: N" line in the PDF, the on-screen preview, or
@@ -120,16 +146,18 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
    parts in the same order — change one, change the other. In the **dashboard
    form only**, the PH input (and FT PH chip) **and the unpaid-Leave input**
    get the red `--danger` edge + tint when > 0 (`.cost-flag`, same signal as
-   Extra Costs); exports stay neutral.
+   Additional Costs); exports stay neutral.
 9b. **Dashboard context is session-sticky (`web/src/stores.ts` →
    `dashContext`).** The month defaults to current − 1 only on the first
    Dashboard visit of a session; afterwards the chosen month + client + site
    survive navigation (Preview, Clients, … → back). Never re-derive the month
    from the clock on remount — that resets the user's working context.
 9c. **Fresh months start at zero — never seeded from the previous month.**
-   `ensureEntry` hardcodes PH 0, Leave 0, FT Days 0, MC 0, Extra Costs 0 and
-   no lines; only Work Days (calendar) and the site's current FT name default
-   in. Never "helpfully" copy last month's values forward; the smoke suite's
+   `ensureEntry` hardcodes PH 0, Leave 0, FT Days 0, MC 0 and no lines; only
+   Work Days and the site's current FT name default in. Work Days is the
+   calendar (Mon–Fri) count for **Monthly** sites and **0 for Daily sites** —
+   a Daily contract bills the days actually worked, so the operator types the
+   count instead of inheriting a full month. Never "helpfully" copy last month's values forward; the smoke suite's
    fresh-month-isolation check guards this.
 9d. **Export site selection (§8.1):** the Client Summary shows one tick per
    site (all ticked by default). Unticking drops it from the screen, the PDF
@@ -195,6 +223,13 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 
 ## Landmines
 
+- **The session cookie is `secure: false` on purpose.** The app is served over
+  plain http on the office LAN (`http://192.168.x.x:8787`), where a `Secure`
+  cookie is dropped by the browser and every request after login comes back
+  401. `npm run dev` and `scripts/dev.ps1` bind `0.0.0.0` for the same reason.
+  Both are deliberate and neither is a bug to "fix": this tool is LAN-only and
+  is never published to the internet.
+
 - **wrangler.toml `database_id` is a local placeholder.** Remote deploy fails
   until `npx wrangler d1 create billing-db` and paste the id.
 - **`web/build/` must exist before `wrangler dev`** (assets binding) — run
@@ -254,9 +289,12 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
   that for lines whose stored figure equals the formula (`otAmountIsAuto`),
   while a stored figure that differs was typed on purpose and stays pinned. The **multiplier** (`1` plain, `1.5`
   time and a half) scales the rate. The column/field is always the word
-  **`Multiplier`** (`Type · Qty · Multiplier · Amount` on the on-screen site
-  card and in the PDF; `OT Multiplier` in the CSV), never a bare `×`; the cell
-  **value** renders as a factor — `×1.5`.
+  **`Multiplier`** (`Type · Rate · Qty · Multiplier · Amount` on the on-screen
+  site card and in the PDF; `Multiplier` in the CSV), never a bare `×`; the cell
+  **value** renders as a factor — `×1.5`. Exports also print the **applicable
+  per-unit rate** (`otApplicableRate`: the line's own rate, or the site default
+  when the box was left empty), so `Daily · 400.00 · 2 · ×1 · 800.00` adds up on
+  its face.
 - **The DO export**: `PresenceDO` must be exported from `src/index.ts` or
   wrangler refuses to start ("Durable Objects ... not exported").
 - **The first login = the owner:** `POST /api/setup` refuses once any user
@@ -281,6 +319,7 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 | `web/src/lib/month.ts` + `web/src/defaults.ts` | browser-side freeze window, short-month form, form defaults (month = current − 1) |
 | `scripts/smoke.mjs` | 41-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
 | `scripts/dev.ps1` | One-command local server (`npm run serve`): deps + `.dev.vars` + migrations + SPA build + `wrangler dev`, then polls until it answers 200. `dev.cmd` is the double-clickable wrapper. Pure ASCII so legacy consoles render it |
+| `scripts/dev.sh` | The same one-command launcher in bash for **Linux/macOS** (`npm run serve:linux`): identical steps and checks, GNU-style flags (`--port`, `--ip`, `--background`, `--skip-migrate`, `--timeout`), readiness polled with Node's `fetch` so curl is not needed. Foreground mode traps Ctrl+C and stops `wrangler dev` with it |
 
 ## Reproduction recipe (fresh machine)
 

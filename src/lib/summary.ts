@@ -12,6 +12,7 @@
  *  - no daily equivalent, formulas or per-page totals ever exist here.
  */
 import type {
+  AdditionalCostRow,
   ClientRow,
   MonthlyEntryRow,
   OtLineRow,
@@ -21,7 +22,14 @@ import type {
   DispatchLineRow,
   KtLineRow,
 } from '../types';
-import { computeWorkerShares, clientBillingTotal, defaultHalfDayRate, dailyEquivalent } from './calc';
+import {
+  computeWorkerShares,
+  clientBillingTotal,
+  defaultHalfDayRate,
+  dailyEquivalent,
+  otApplicableRate,
+  supportMultiplier,
+} from './calc';
 
 export interface SummaryWorker {
   name: string;
@@ -35,13 +43,20 @@ export interface SummaryWorker {
 export interface SummaryExtraLine {
   workerName: string;
   days: number;
+  /** §2.5 quantity factor (1 = plain line); KT session lines are always 1. */
+  multiplier: number;
+  /** The line's own day rate — exports show it when it differs from the site's daily equivalent. */
+  rateMinor: number;
   amount: number;
 }
 
 export interface SummaryOtLine {
   workerName: string;
   type: 'Daily' | 'Hourly';
+  /** §2.4 the per-unit rate billed (per day when Daily, per hour when Hourly) — the line's own, or the site default. */
+  rateMinor: number;
   quantity: number;
+  /** §2.4 the OT rate factor (1 = plain rate, 1.5 = time and a half). */
   multiplier: number;
   amount: number;
 }
@@ -51,6 +66,19 @@ export interface SummaryDispatchLine {
   workerName: string;
   days: number;
   notes: string | null; // null → omit the note cell
+  amount: number;
+}
+
+/**
+ * One Additional Costs line: its description (may be blank), the unit price and
+ * quantity it was billed at, and the amount (unit × qty).
+ */
+export interface SummaryCostLine {
+  label: string;
+  /** §2.5 price of one unit — €40 per day, per van, per permit… */
+  unit: number;
+  /** §2.5 units billed (1 = a plain line). */
+  qty: number;
   amount: number;
 }
 
@@ -68,7 +96,7 @@ export interface SummarySite {
   /** KT session lines — same shape as Extra Support, its own export section. */
   ktLines: SummaryExtraLine[]; // [] → omit section
   otLines: SummaryOtLine[]; // [] → omit section
-  extraCosts: number | null; // null → hide (0)
+  additionalCosts: SummaryCostLine[]; // [] → omit section
   notes: string | null; // null → omit
   siteTotal: number;
   /** true → computed from unsaved dashboard edits (Preview), not stored rows. */
@@ -96,11 +124,14 @@ export function buildClientSummary(
     dispatchLines: DispatchLineRow[];
     /** KT session lines; optional so existing callers need not pass one. */
     ktLines?: KtLineRow[];
+    /** Additional Costs lines; optional so existing callers need not pass one. */
+    additionalCosts?: AdditionalCostRow[];
   }[],
   opts?: { live?: boolean },
 ): ClientSummary {
-  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines, dispatchLines, ktLines }) => {
+  const sites: SummarySite[] = rows.map(({ project, entry, bfs, extraSupport, otLines, dispatchLines, ktLines, additionalCosts }) => {
     const kt = ktLines ?? [];
+    const costs = additionalCosts ?? [];
     // §5.4: one reconciled computation feeds the worker table so FT + BF
     // billables sum EXACTLY to the billed day-pool total — no phantom cents.
     const shares = computeWorkerShares(entry, bfs);
@@ -128,7 +159,9 @@ export function buildClientSummary(
       });
     }
 
-    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs, dispatchLines, kt);
+    const siteTotal = clientBillingTotal(entry, extraSupport, otLines, bfs, dispatchLines, kt, costs);
+    // The site's daily equivalent — what an OT line bills at when it carries no rate.
+    const dailyEq = dailyEquivalent(entry.billing_type, entry.rate_minor, entry.work_days);
 
     return {
       project,
@@ -154,21 +187,34 @@ export function buildClientSummary(
       extraSupport: extraSupport.map((l) => ({
         workerName: l.worker_name,
         days: l.days,
-        amount: supportAmount(l.days, l.rate_minor, l.half_day_rate_minor),
+        multiplier: supportMultiplier(l.multiplier),
+        rateMinor: l.rate_minor,
+        amount: supportAmount(l.days, l.rate_minor, l.half_day_rate_minor, l.multiplier),
       })),
       ktLines: kt.map((l) => ({
         workerName: l.worker_name,
         days: l.days,
+        multiplier: 1, // KT session lines carry no multiplier (§2.5)
+        rateMinor: l.rate_minor,
         amount: supportAmount(l.days, l.rate_minor, l.half_day_rate_minor),
       })),
       otLines: otLines.map((l) => ({
         workerName: l.worker_name,
         type: l.ot_type === 'hourly' ? 'Hourly' : 'Daily',
+        // §2.4: the rate the line was actually billed at, never a blank cell.
+        rateMinor: otApplicableRate(l.ot_type, l.rate_minor, dailyEq),
         quantity: l.quantity,
         multiplier: l.multiplier,
         amount: l.amount_minor,
       })),
-      extraCosts: entry.extra_costs_minor > 0 ? entry.extra_costs_minor : null,
+      // One row per Additional Costs line; a zero/blank line is never billed.
+      // §2.5/§3: unit price × qty (4 days at €40 = 160) — a cost is never per-day work.
+      additionalCosts: costs
+        .filter((l) => l.unit_minor > 0)
+        .map((l) => {
+          const qty = supportMultiplier(l.qty);
+          return { label: l.label.trim(), unit: l.unit_minor, qty, amount: Math.round(l.unit_minor * qty) };
+        }),
       notes: entry.notes.trim() !== '' ? entry.notes.trim() : null,
       siteTotal,
       live: opts?.live,
@@ -179,13 +225,16 @@ export function buildClientSummary(
   return { client, month, sites, grandTotal, live: opts?.live };
 }
 
-/** §3 half-day support: whole days at the rate; the trailing .5 costs the Half Day Rate. */
-function supportAmount(days: number, rateMinor: number, halfRateMinor: number): number {
+/**
+ * §3 half-day support: whole days at the rate; the trailing .5 costs the Half
+ * Day Rate. §2.5 then scales the whole line by its multiplier (1 = plain).
+ */
+function supportAmount(days: number, rateMinor: number, halfRateMinor: number, multiplier?: number): number {
   const whole = Math.floor(days);
   const half = Math.round((days - whole) * 2); // 0 or 1
-  if (half === 0) return Math.round(whole * rateMinor);
   const hr = halfRateMinor > 0 ? halfRateMinor : defaultHalfDayRate(rateMinor);
-  return Math.round(whole * rateMinor + hr);
+  const base = half === 0 ? Math.round(whole * rateMinor) : Math.round(whole * rateMinor + hr);
+  return Math.round(base * supportMultiplier(multiplier));
 }
 
 /** Half Day Rate shown next to a line when > 0 (§3). Internal — never exported. */

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fmtMoney, monthShort } from '../format';
+  import { dailyEquivalent } from '../../../src/lib/calc';
   import type { SummarySite } from '../../../src/lib/summary';
 
   let { site }: { site: SummarySite } = $props();
@@ -7,6 +8,12 @@
   let currency = $derived(site.project.currency);
   /** City, or the address when no city is set — the grey location after the name. */
   let location = $derived(site.project.city || site.project.address);
+  /** §2.5: the Multiplier column appears only when a line actually uses one. */
+  let hasSupportMult = $derived(site.extraSupport.some((l) => l.multiplier !== 1));
+  /** The rate an Extra Support line bills at when its own rate is left untouched. */
+  let siteDailyEq = $derived(dailyEquivalent(site.entry.billing_type, site.rateMinor, site.workDays));
+  /** §2.5: show each line's own day rate when it differs from the daily equivalent. */
+  let hasSupportRate = $derived(site.extraSupport.some((l) => l.rateMinor !== siteDailyEq));
 </script>
 
 <section class="site-block">
@@ -64,10 +71,10 @@
 
     {#if site.extraSupport.length > 0}
       <table>
-        <thead><tr><th>Extra Support</th><th class="num">Days</th><th class="num">Amount</th></tr></thead>
+        <thead><tr><th>Extra Support</th><th class="num">Days</th>{#if hasSupportMult}<th class="num">Multiplier</th>{/if}{#if hasSupportRate}<th class="num">Day Rate</th>{/if}<th class="num">Amount</th></tr></thead>
         <tbody>
           {#each site.extraSupport as l}
-            <tr><td>{l.workerName}</td><td class="num">{l.days}</td><td class="num">{fmtMoney(l.amount, currency)}</td></tr>
+            <tr><td>{l.workerName}</td><td class="num">{l.days}</td>{#if hasSupportMult}<td class="num">×{l.multiplier}</td>{/if}{#if hasSupportRate}<td class="num">{fmtMoney(l.rateMinor, currency)}</td>{/if}<td class="num">{fmtMoney(l.amount, currency)}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -86,11 +93,12 @@
 
     {#if site.otLines.length > 0}
       <table>
-        <thead><tr><th>Overtime</th><th>Type</th><th class="num">Qty</th><th class="num">Multiplier</th><th class="num">Amount</th></tr></thead>
+        <thead><tr><th>Overtime</th><th>Type</th><th class="num">Rate</th><th class="num">Qty</th><th class="num">Multiplier</th><th class="num">Amount</th></tr></thead>
         <tbody>
           {#each site.otLines as l}
             <tr>
               <td>{l.workerName}</td><td>{l.type}</td>
+              <td class="num">{fmtMoney(l.rateMinor, currency)}</td>
               <td class="num">{l.quantity}</td><td class="num">×{l.multiplier}</td>
               <td class="num">{fmtMoney(l.amount, currency)}</td>
             </tr>
@@ -99,8 +107,15 @@
       </table>
     {/if}
 
-    {#if site.extraCosts !== null}
-      <p class="line-item costs">Extra Costs: <b>{fmtMoney(site.extraCosts, currency)}</b></p>
+    {#if site.additionalCosts.length > 0}
+      <table class="costs-table">
+        <thead><tr><th>Additional Costs</th><th class="num">Unit</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          {#each site.additionalCosts as l}
+            <tr><td>{l.label || 'Additional cost'}</td><td class="num">{fmtMoney(l.unit, currency)}</td><td class="num">{l.qty}</td><td class="num">{fmtMoney(l.amount, currency)}</td></tr>
+          {/each}
+        </tbody>
+      </table>
     {/if}
 
     {#if site.notes !== null}
@@ -200,7 +215,8 @@
     color: var(--ink-soft);
     font-style: italic;
   }
-  .costs {
+  .costs-table th,
+  .costs-table td.num {
     color: var(--danger);
   }
   .notes {

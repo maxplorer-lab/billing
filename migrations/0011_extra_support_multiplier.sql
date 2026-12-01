@@ -1,0 +1,11 @@
+-- Extra Support multiplier.
+--
+-- An Extra Support line has always billed `days × rate`. The multiplier scales
+-- that product, so one line can also express "15 days of transport at €50"
+-- (15 days × €50) or a repeated block — two technicians for five days is
+-- 5 days × €50 × 2. Default 1 keeps every existing line priced exactly as it
+-- was, so this is purely additive.
+--
+-- KT session lines deliberately do NOT get a multiplier: they stay a plain
+-- days × rate line, as documented in 0009_kt_lines.sql.
+ALTER TABLE extra_support_lines ADD COLUMN multiplier REAL NOT NULL DEFAULT 1;

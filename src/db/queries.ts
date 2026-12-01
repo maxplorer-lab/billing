@@ -3,6 +3,7 @@
  * convention). Routes never inline SQL so the schema surface stays greppable.
  */
 import type {
+  AdditionalCostRow,
   BillingType,
   ClientRow,
   DispatchLineRow,
@@ -471,6 +472,7 @@ export async function listEntryMonthsForClient(db: Env['DB'], clientId: string):
 
 export interface BfsWithIds {
   bfs: EntryBfRow[];
+  additionalCosts: AdditionalCostRow[];
   dispatchLines: DispatchLineRow[];
   extraSupport: ExtraSupportRow[];
   ktLines: KtLineRow[];
@@ -478,8 +480,9 @@ export interface BfsWithIds {
 }
 
 export async function getLines(db: Env['DB'], entryId: string): Promise<BfsWithIds> {
-  const [bfs, dispatchLines, extraSupport, ktLines, otLines] = await Promise.all([
+  const [bfs, additionalCosts, dispatchLines, extraSupport, ktLines, otLines] = await Promise.all([
     db.prepare('SELECT * FROM entry_bfs WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<EntryBfRow>(),
+    db.prepare('SELECT * FROM additional_cost_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<AdditionalCostRow>(),
     db.prepare('SELECT * FROM dispatch_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<DispatchLineRow>(),
     db.prepare('SELECT * FROM extra_support_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<ExtraSupportRow>(),
     db.prepare('SELECT * FROM kt_lines WHERE entry_id = ? ORDER BY position, rowid').bind(entryId).all<KtLineRow>(),
@@ -487,6 +490,7 @@ export async function getLines(db: Env['DB'], entryId: string): Promise<BfsWithI
   ]);
   return {
     bfs: bfs.results ?? [],
+    additionalCosts: additionalCosts.results ?? [],
     dispatchLines: dispatchLines.results ?? [],
     extraSupport: extraSupport.results ?? [],
     ktLines: ktLines.results ?? [],
@@ -608,7 +612,7 @@ export async function saveEntry(
       .prepare(
         `UPDATE monthly_entries SET
           work_days = ?, public_holidays = ?, missed_coverage = ?, ft_days_worked = ?, ft_leave = ?,
-          ft_name = ?, ft_half_day_rate_minor = ?, show_missed_coverage = ?, extra_costs_minor = ?, notes = ?, current_version = ?, updated_at = ?
+          ft_name = ?, ft_half_day_rate_minor = ?, show_missed_coverage = ?, extra_costs_minor = 0, notes = ?, current_version = ?, updated_at = ?
          WHERE id = ?`,
       )
       .bind(
@@ -620,7 +624,6 @@ export async function saveEntry(
         payload.ft_name,
         payload.ft_half_day_rate_minor,
         payload.show_missed_coverage === true ? 1 : 0,
-        payload.extra_costs_minor,
         payload.notes,
         version,
         now,
@@ -629,6 +632,7 @@ export async function saveEntry(
   );
 
   stmts.push(db.prepare('DELETE FROM entry_bfs WHERE entry_id = ?').bind(existing.id));
+  stmts.push(db.prepare('DELETE FROM additional_cost_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM dispatch_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM extra_support_lines WHERE entry_id = ?').bind(existing.id));
   stmts.push(db.prepare('DELETE FROM kt_lines WHERE entry_id = ?').bind(existing.id));
@@ -640,6 +644,12 @@ export async function saveEntry(
         .bind(newId(), existing.id, b.name, b.days_worked, b.half_day_rate_minor, i),
     );
   });
+  payload.additional_costs.forEach((l, i) => {
+    stmts.push(
+      db.prepare('INSERT INTO additional_cost_lines (id, entry_id, label, unit_minor, qty, position) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(newId(), existing.id, l.label, l.unit_minor, l.qty, i),
+    );
+  });
   payload.dispatch_lines.forEach((l, i) => {
     stmts.push(
       db.prepare('INSERT INTO dispatch_lines (id, entry_id, worker_name, days, notes, position) VALUES (?, ?, ?, ?, ?, ?)')
@@ -648,8 +658,8 @@ export async function saveEntry(
   });
   payload.extra_support.forEach((l, i) => {
     stmts.push(
-      db.prepare('INSERT INTO extra_support_lines (id, entry_id, worker_name, days, rate_minor, half_day_rate_minor, position) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(newId(), existing.id, l.worker_name, l.days, l.rate_minor, l.half_day_rate_minor, i),
+      db.prepare('INSERT INTO extra_support_lines (id, entry_id, worker_name, days, rate_minor, half_day_rate_minor, multiplier, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(newId(), existing.id, l.worker_name, l.days, l.rate_minor, l.half_day_rate_minor, l.multiplier, i),
     );
   });
   payload.kt_lines.forEach((l, i) => {
@@ -752,6 +762,7 @@ export async function loadClientMonthRows(
     project: ProjectRow;
     entry: MonthlyEntryRow;
     bfs: EntryBfRow[];
+    additionalCosts: AdditionalCostRow[];
     dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
     ktLines: KtLineRow[];
@@ -763,6 +774,7 @@ export async function loadClientMonthRows(
     project: ProjectRow;
     entry: MonthlyEntryRow;
     bfs: EntryBfRow[];
+    additionalCosts: AdditionalCostRow[];
     dispatchLines: DispatchLineRow[];
     extraSupport: ExtraSupportRow[];
     ktLines: KtLineRow[];

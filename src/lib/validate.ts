@@ -17,12 +17,14 @@ export interface EntryPayload {
   ft_half_day_rate_minor: number;
   /** §3 export toggle: show the Missed Coverage line on exports when > 0 (default off). */
   show_missed_coverage: boolean;
-  extra_costs_minor: number;
+  /** Additional Costs: description + unit price + §2.5 qty (default 1) — the line bills unit × qty. */
+  additional_costs: { label: string; unit_minor: number; qty: number }[];
   notes: string;
   bfs: { name: string; days_worked: number; half_day_rate_minor: number }[];
   /** Dispatch sites only: worker + days + a per-line note (e.g. a ticket number). */
   dispatch_lines: { worker_name: string; days: number; notes: string }[];
-  extra_support: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
+  /** §2.5 multiplier: days × rate × multiplier, defaulted to 1 when blank. */
+  extra_support: { worker_name: string; days: number; rate_minor: number; multiplier: number; half_day_rate_minor: number }[];
   /** KT session lines — same shape and rules as Extra Support, kept separate. */
   kt_lines: { worker_name: string; days: number; rate_minor: number; half_day_rate_minor: number }[];
   ot_lines: {
@@ -83,17 +85,30 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
   const support = Array.isArray(r.extra_support) ? (r.extra_support as Record<string, unknown>[]) : [];
   const kt = Array.isArray(r.kt_lines) ? (r.kt_lines as Record<string, unknown>[]) : [];
   const ot = Array.isArray(r.ot_lines) ? (r.ot_lines as Record<string, unknown>[]) : [];
+  const costs = Array.isArray(r.additional_costs) ? (r.additional_costs as Record<string, unknown>[]) : [];
 
   const payload: EntryPayload = {
     work_days: toInt(r.work_days),
     public_holidays: toInt(r.public_holidays),
-    missed_coverage: toInt(r.missed_coverage),
+    missed_coverage: toHalf(r.missed_coverage),
     ft_days_worked: toHalf(r.ft_days_worked),
-    ft_leave: toInt(r.ft_leave),
+    ft_leave: toHalf(r.ft_leave),
     ft_name: cleanName(r.ft_name),
     ft_half_day_rate_minor: toInt(r.ft_half_day_rate_minor),
     show_missed_coverage: r.show_missed_coverage === true,
-    extra_costs_minor: toInt(r.extra_costs_minor),
+    // A blank line carries nothing — drop it instead of storing an empty row.
+    additional_costs: costs
+      .map((l) => {
+        const qty = toNum(l.qty);
+        return {
+          label: cleanName(l.label),
+          unit_minor: toInt(l.unit_minor),
+          // §2.5: blank, missing or 0 means 1 — a cost line is never zeroed
+          // just because its qty box was left empty.
+          qty: qty > 0 ? qty : 1,
+        };
+      })
+      .filter((l) => l.label !== '' || l.unit_minor > 0),
     notes: typeof r.notes === 'string' ? r.notes : '',
     bfs: bfs.map((b) => ({
       name: cleanName(b.name),
@@ -105,12 +120,18 @@ export function normalizeEntryPayload(raw: unknown): EntryPayload {
       days: toHalf(l.days),
       notes: typeof l.notes === 'string' ? l.notes.trim() : '',
     })),
-    extra_support: support.map((l) => ({
-      worker_name: cleanName(l.worker_name),
-      days: toHalf(l.days),
-      rate_minor: toInt(l.rate_minor),
-      half_day_rate_minor: toInt(l.half_day_rate_minor),
-    })),
+    extra_support: support.map((l) => {
+      const multiplier = toNum(l.multiplier);
+      return {
+        worker_name: cleanName(l.worker_name),
+        days: toHalf(l.days),
+        rate_minor: toInt(l.rate_minor),
+        // §2.5: blank, missing or 0 means 1 — a support line is never billed
+        // as nothing just because the factor box was left empty.
+        multiplier: multiplier > 0 ? multiplier : 1,
+        half_day_rate_minor: toInt(l.half_day_rate_minor),
+      };
+    }),
     kt_lines: kt.map((l) => ({
       worker_name: cleanName(l.worker_name),
       days: toHalf(l.days),

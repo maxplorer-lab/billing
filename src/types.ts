@@ -86,6 +86,7 @@ export interface MonthlyEntryRow {
   show_missed_coverage: number;
   billing_type: BillingType;
   rate_minor: number;
+  /** Legacy single amount — always 0 since 0010 turned costs into lines. */
   extra_costs_minor: number;
   notes: string;
   current_version: number;
@@ -125,6 +126,8 @@ export interface ExtraSupportRow {
   worker_name: string;
   days: number;
   rate_minor: number;
+  /** §2.5 quantity factor: the line bills days × rate × multiplier (default 1). */
+  multiplier: number;
   position: number;
 }
 
@@ -143,6 +146,22 @@ export interface KtLineRow {
   rate_minor: number;
   position: number;
  }
+
+/**
+ * One Additional Costs line: a description, a unit price and a quantity. A
+ * month may carry several (transport, materials, a permit…). Unlike the
+ * support lines this is not per-day work — it never touches the FT/BF day pool.
+ */
+export interface AdditionalCostRow {
+  id: string;
+  entry_id: string;
+  label: string;
+  /** §2.5 unit price — €40 per day, per van, per permit…; the line bills unit × qty. */
+  unit_minor: number;
+  /** §2.5 how many units (4 days, 2 vans); blank/0 means 1 — never billed as nothing. */
+  qty: number;
+  position: number;
+}
 
 export interface OtLineRow {
   id: string;
@@ -174,6 +193,7 @@ export interface EntryWithLines {
   bfs: EntryBfRow[];
   extraSupport: ExtraSupportRow[];
   ktLines: KtLineRow[];
+  additionalCosts: AdditionalCostRow[];
   otLines: OtLineRow[];
   dispatchLines: DispatchLineRow[];
 }

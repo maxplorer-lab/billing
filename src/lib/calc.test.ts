@@ -136,6 +136,16 @@ describe('half-day rates (§3)', () => {
     const { bfs } = computeWorkerShares(e, [{ days_worked: 2.5, half_day_rate_minor: 6_000 }]);
     expect(bfs[0]).toBe(2 * 10_000 + 6_000);
   });
+
+  it('defaults a BF half day to half the daily equivalent, never half the monthly rate', () => {
+    // €220,000 / 22 days = €10,000 a day. 20 FT + 1.5 BF leaves 0.5 missed, so
+    // the pool is exactly 21.5 days and the shares need no rescaling.
+    const e = entry({ work_days: 22, rate_minor: 220_000, ft_days_worked: 20, missed_coverage: 0.5 });
+    const shares = computeWorkerShares(e, [{ days_worked: 1.5, half_day_rate_minor: 0 }]);
+    expect(shares.bfs[0]).toBe(10_000 + 5_000);
+    expect(shares.ft).toBe(200_000);
+    expect(shares.ft + shares.bfs[0]).toBe(shares.poolTotal);
+  });
 });
 
 describe('worker shares (reconciled, §5.3 + §5.4)', () => {
@@ -174,9 +184,31 @@ describe('clientBillingTotal', () => {
   it('bills (Work Days − Missed Coverage) × DailyEq plus extras', () => {
     const support: Pick<ExtraSupportRow, 'days' | 'rate_minor'>[] = [{ days: 2, rate_minor: 10_000 }];
     const ot: Pick<OtLineRow, 'amount_minor'>[] = [{ amount_minor: 5_000 }, { amount_minor: 2_500 }];
-    expect(clientBillingTotal(entry({ missed_coverage: 3, extra_costs_minor: 1_500 }), support, ot)).toBe(
+    expect(clientBillingTotal(entry({ missed_coverage: 3 }), support, ot, [], [], [], [{ unit_minor: 1_500 }])).toBe(
       (20 - 3) * 10_000 + 20_000 + 7_500 + 1_500,
     );
+  });
+
+  it('sums Additional Costs lines as unit price × qty (never per day)', () => {
+    const costs = [{ unit_minor: 1_500 }, { unit_minor: 2_500 }];
+    expect(clientBillingTotal(entry(), [], [], [], [], [], costs)).toBe(20 * 10_000 + 4_000);
+  });
+
+  it('bills a cost line unit price × qty, and once when qty is blank', () => {
+    // €40 per day for 4 days = 160; a blank qty bills a single unit.
+    const costs = [
+      { unit_minor: 4_000, qty: 4 },
+      { unit_minor: 2_500, qty: 0 },
+    ];
+    expect(clientBillingTotal(entry(), [], [], [], [], [], costs)).toBe(20 * 10_000 + 16_000 + 2_500);
+  });
+
+  it('scales Extra Support lines by their multiplier (default 1)', () => {
+    const support: Pick<ExtraSupportRow, 'days' | 'rate_minor' | 'multiplier'>[] = [
+      { days: 15, rate_minor: 5_000, multiplier: 1 },
+      { days: 2, rate_minor: 10_000, multiplier: 2 },
+    ];
+    expect(clientBillingTotal(entry(), support, [])).toBe(20 * 10_000 + 15 * 5_000 + 2 * 10_000 * 2);
   });
 
   it('clamps negative Missed Coverage at 0 (no below-full-month billing)', () => {
@@ -195,9 +227,11 @@ describe('dispatch billing (no FT/BF day pool)', () => {
   it('bills every dispatched day at the daily rate, plus extras and OT', () => {
     const ot: Pick<OtLineRow, 'amount_minor'>[] = [{ amount_minor: 5_000 }];
     // 12 dispatched days × €80 + €30 extra costs + €50 OT
-    expect(clientBillingTotal(entry({ billing_type: 'dispatch', rate_minor: 8_000, extra_costs_minor: 3_000 }), [], ot, [], [line(7), line(5)])).toBe(
-      12 * 8_000 + 3_000 + 5_000,
-    );
+    expect(
+      clientBillingTotal(entry({ billing_type: 'dispatch', rate_minor: 8_000 }), [], ot, [], [line(7), line(5)], [], [
+        { unit_minor: 3_000 },
+      ]),
+    ).toBe(12 * 8_000 + 3_000 + 5_000);
   });
 
   it('bills nothing when a dispatch month has no days', () => {
