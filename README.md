@@ -173,21 +173,36 @@ npm run verify      # tsc --noEmit + vitest (69 tests) + svelte-check
 
 ## Deploy (production)
 
-```powershell
-npx wrangler login
-npx wrangler d1 create billing-db     # paste the printed id into wrangler.toml
-npm run build:all                     # web/build/ must exist before deploy
-npx wrangler d1 migrations apply billing-db --remote
-npx wrangler secret put JWT_SECRET    # long random string; sessions fail without it
-npm run deploy                        # → https://billing.<subdomain>.workers.dev
+The live deploy uses **`wrangler.live.toml`**: identical to `wrangler.toml`
+except for the real remote D1 id. `wrangler.toml` stays the *local dev* config
+on purpose — `wrangler dev` keys its local database by that `database_id`, so
+pointing it at the remote id makes the local app open an empty database.
+
+```bash
+npm run preflight                        # read-only: db exists, web/build current, migrations applied
+npm run deploy:remote                    # build:all → preflight → remote migrations → deploy
+npx wrangler secret put JWT_SECRET       # once: openssl rand -hex 32
+npm run deploy                           # afterwards: bundle + upload only
 ```
 
-A brand-new D1 is empty: the first visit shows the setup screen, and the
-account created there **is the owner** (admin). Further users come from the
-Users page. To re-arm setup on an existing database, truncate the `users`
-table (`wrangler d1 execute billing-db --remote --command "DELETE FROM
-users"`) — never redeploy for this. `wrangler.toml` carries a placeholder
-`database_id` that works for local dev only.
+Already provisioned here: D1 **`billing-db`** `04604fe9-e5df-4a7d-96ef-37b86412a2ea`
+(WEUR) with migrations 0001–0013 applied, in the MaxX Lab account. On a
+**different** account: `npx wrangler login`, `npx wrangler d1 create
+billing-db`, paste the printed id into `wrangler.live.toml`, then the commands
+above (`npm run db:migrate:remote` applies migrations to it).
+
+A brand-new database is empty: the first visit shows the setup screen and the
+account created there **is the owner** (admin); later users come from the
+Users page. `JWT_SECRET` must be set before anyone signs in — without it every
+login is a 500, not a redirect. Re-arm setup only by truncating `users`
+(`npx wrangler d1 execute billing-db --remote --config wrangler.live.toml
+--command "DELETE FROM users"`), never by redeploying.
+
+Two live-only notes. The session cookie is `Secure` on https automatically and
+plain over the LAN http dev server (one code path, see `src/routes/auth.ts`).
+And the `*.workers.dev` URL is public: put **Cloudflare Access** in front of it,
+or a custom domain you control, if invoice data must not be reachable by
+whoever finds the URL.
 
 ## Layout
 

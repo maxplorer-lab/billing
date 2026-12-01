@@ -15,6 +15,8 @@ powershell -ExecutionPolicy Bypass -File scripts/dev.ps1     # or: npm run serve
 #   -Background  start detached    -Port 8788    -SkipMigrate
 bash scripts/dev.sh                   # the same launcher on Linux/macOS (npm run serve:linux)
 #   --background  detached    --port 8788    --skip-migrate    --ip 127.0.0.1
+npm run preflight                     # read-only: live D1 exists, SPA build current, remote migrations applied
+npm run deploy:remote                 # build → preflight → remote migrations → deploy (wrangler.live.toml)
 
 # ...or the individual steps:
 npm install --legacy-peer-deps   # wrangler ↔ workers-types peer conflict
@@ -223,15 +225,22 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 
 ## Landmines
 
-- **The session cookie is `secure: false` on purpose.** The app is served over
-  plain http on the office LAN (`http://192.168.x.x:8787`), where a `Secure`
-  cookie is dropped by the browser and every request after login comes back
-  401. `npm run dev` and `scripts/dev.ps1` bind `0.0.0.0` for the same reason.
-  Both are deliberate and neither is a bug to "fix": this tool is LAN-only and
-  is never published to the internet.
+- **The session cookie's `Secure` flag is derived from the request scheme.**
+  `secure: new URL(c.req.url).protocol === 'https:'`. On the office LAN
+  (`http://192.168.x.x:8787`) a `Secure` cookie is dropped by the browser and
+  every request after login comes back 401, so it must stay false there; on a
+  live Cloudflare deployment (https only) it must be true. Do not hard-code
+  either value — one code path serves both. `npm run dev` and the launchers
+  bind `0.0.0.0` so the LAN can reach it.
 
-- **wrangler.toml `database_id` is a local placeholder.** Remote deploy fails
-  until `npx wrangler d1 create billing-db` and paste the id.
+- **`wrangler.toml`'s `database_id` is the LOCAL database, and changing it
+  silently re-keys local dev state.** `wrangler dev` picks its SQLite file by
+  that id: paste the remote id there and the local app opens a brand-new empty
+  database (setup screen, no clients) while the old data sits unreferenced in
+  `.wrangler/state`. The live deploy therefore uses its own config,
+  `wrangler.live.toml` (identical except the real remote D1 id, applied with
+  `--config wrangler.live.toml`). Bindings, vars or DO migrations added to one
+  must be added to the other.
 - **`web/build/` must exist before `wrangler dev`** (assets binding) — run
   `npm run web:build` on a fresh checkout or after frontend changes.
 - **After editing anything under `web/src` or `src/`, rebuild AND restart
@@ -320,6 +329,8 @@ safe; re-run `db:migrate:local`. The local preview convention is `admin` /
 | `scripts/smoke.mjs` | 41-check end-to-end API suite — run after any API change (leaves `Smoke Client*` rows behind; clean them FK-first) |
 | `scripts/dev.ps1` | One-command local server (`npm run serve`): deps + `.dev.vars` + migrations + SPA build + `wrangler dev`, then polls until it answers 200. `dev.cmd` is the double-clickable wrapper. Pure ASCII so legacy consoles render it |
 | `scripts/dev.sh` | The same one-command launcher in bash for **Linux/macOS** (`npm run serve:linux`): identical steps and checks, GNU-style flags (`--port`, `--ip`, `--background`, `--skip-migrate`, `--timeout`), readiness polled with Node's `fetch` so curl is not needed. Foreground mode traps Ctrl+C and stops `wrangler dev` with it |
+| `wrangler.live.toml` | The **live deploy** config (`--config wrangler.live.toml`): byte-identical to `wrangler.toml` except the real remote D1 id, since local dev state is keyed by `database_id` |
+| `scripts/predeploy.mjs` | `npm run preflight` — read-only checks before a live deploy: the configured D1 exists in the account, `web/build` is newer than `web/src`, every migration is applied remotely. Exits 1 on a problem; never writes |
 
 ## Reproduction recipe (fresh machine)
 

@@ -7,8 +7,9 @@
     "dev": "wrangler dev --ip 0.0.0.0",
     "serve": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev.ps1",
     "serve:linux": "bash scripts/dev.sh",
-    "deploy": "wrangler deploy",
-    "deploy:remote": "npm run build:all && wrangler d1 migrations apply billing-db --remote && wrangler deploy",
+    "deploy": "wrangler deploy --config wrangler.live.toml",
+    "preflight": "node scripts/predeploy.mjs",
+    "deploy:remote": "npm run build:all && node scripts/predeploy.mjs && wrangler d1 migrations apply billing-db --remote --config wrangler.live.toml && wrangler deploy --config wrangler.live.toml",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run test && npm run web:check",
     "web:check": "npm run check --prefix web",
@@ -18,7 +19,7 @@
     "web:build": "npm run build --prefix web",
     "build:all": "npm install --prefix web --no-audit --no-fund && npm run build --prefix web",
     "db:migrate:local": "wrangler d1 migrations apply billing-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply billing-db --remote",
+    "db:migrate:remote": "wrangler d1 migrations apply billing-db --remote --config wrangler.live.toml",
     "verify": "npm run check"
   },
   "dependencies": {

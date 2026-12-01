@@ -1,0 +1,50 @@
+# Live Cloudflare deployment config — used only by `npm run deploy:remote`,
+# which passes `--config wrangler.live.toml`.
+#
+# wrangler.toml stays the LOCAL dev config: its database_id is the local
+# .wrangler SQLite database (local dev state is keyed by that id), so changing
+# it there would point `wrangler dev` at a new, empty database. Everything here
+# is identical except the D1 id, which is the real remote database. Keep the two
+# in sync when bindings, vars or Durable Object migrations change.
+name = "billing"
+main = "src/index.ts"
+compatibility_date = "2026-08-28"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# ──────────────────────────────────────────────
+# Cloudflare D1 SQLite database
+# Create with:  npx wrangler d1 create billing-db
+# then paste the id below (works local + remote).
+# ──────────────────────────────────────────────
+[[d1_databases]]
+binding = "DB"
+database_name = "billing-db"
+database_id = "04604fe9-e5df-4a7d-96ef-37b86412a2ea"
+
+# ──────────────────────────────────────────────
+# Static Svelte frontend (built to ./web/build), SPA fallback.
+# Static file match first; /api/* and /ws fall through to the Worker.
+# ──────────────────────────────────────────────
+[assets]
+directory = "./web/build"
+not_found_handling = "single-page-application"
+binding = "ASSETS"
+
+# ──────────────────────────────────────────────
+# Durable Object — live editing presence.
+# SQLite storage class is required on the Workers Free plan.
+# ──────────────────────────────────────────────
+[durable_objects]
+bindings = [{ name = "PRESENCE_DO", class_name = "PresenceDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PresenceDO"]
+
+# ──────────────────────────────────────────────
+# JWT_SECRET: .dev.vars locally (gitignored),
+# `wrangler secret put JWT_SECRET` in production.
+# ──────────────────────────────────────────────
+[vars]
+APP_NAME = "Billing"
